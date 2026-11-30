@@ -96,7 +96,7 @@ class TestDeleteChildAccount:
             async_db.add(_history)
 
         other_address = default_eth_account("user2")["address"]
-        remaining_history_ids = []
+        remaining_history_ids: list[int] = []
         for issuer_address, account_address in [
             (other_address, self.child_account_address),
             (self.issuer_address, other_address),
