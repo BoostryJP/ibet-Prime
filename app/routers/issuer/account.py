@@ -31,7 +31,7 @@ from eth_keyfile.keyfile import create_keyfile_json, decode_keyfile_json
 from eth_utils.crypto import keccak
 from fastapi import APIRouter, Header, Path, Query, Request
 from fastapi.exceptions import HTTPException
-from sqlalchemy import and_, asc, desc, func, select
+from sqlalchemy import and_, asc, delete, desc, func, select
 from sqlalchemy.exc import (
     DBAPIError,
     IntegrityError as SAIntegrityError,
@@ -1325,6 +1325,15 @@ async def delete_child_account(
     ).first()
     if _offchain_personal_info is not None:
         await db.delete(_offchain_personal_info)
+
+    # Delete personal information histories
+    await db.execute(
+        delete(IDXPersonalInfoHistory).where(
+            IDXPersonalInfoHistory.issuer_address == issuer_address,
+            IDXPersonalInfoHistory.account_address
+            == _child_account.child_account_address,
+        )
+    )
 
     await db.commit()
 
