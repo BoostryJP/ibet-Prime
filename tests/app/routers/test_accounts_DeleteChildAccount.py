@@ -27,7 +27,9 @@ from app.model.db import (
     AccountRsaStatus,
     ChildAccount,
     IDXPersonalInfo,
+    IDXPersonalInfoHistory,
     PersonalInfoDataSource,
+    PersonalInfoEventType,
 )
 from app.utils.e2ee_utils import E2EEUtils
 from tests.account_config import default_eth_account
@@ -46,7 +48,13 @@ class TestDeleteChildAccount:
 
     # <Normal_1>
     @pytest.mark.asyncio
-    async def test_normal_1(self, async_client: AsyncClient, async_db: AsyncSession):
+    @pytest.mark.parametrize("has_personal_info", [True, False])
+    async def test_normal_1(
+        self,
+        async_client: AsyncClient,
+        async_db: AsyncSession,
+        has_personal_info: bool,
+    ):
         # Prepare data
         _account = Account()
         _account.keyfile = default_eth_account("user1")["keyfile_json"]
@@ -76,7 +84,31 @@ class TestDeleteChildAccount:
             "tax_category": 10,
         }
         _off_personal_info.data_source = PersonalInfoDataSource.OFF_CHAIN
-        async_db.add(_off_personal_info)
+        if has_personal_info:
+            async_db.add(_off_personal_info)
+
+        for event_type in PersonalInfoEventType:
+            _history = IDXPersonalInfoHistory()
+            _history.issuer_address = self.issuer_address
+            _history.account_address = self.child_account_address
+            _history.event_type = event_type
+            _history.personal_info = _off_personal_info.personal_info
+            async_db.add(_history)
+
+        other_address = default_eth_account("user2")["address"]
+        remaining_history_ids = []
+        for issuer_address, account_address in [
+            (other_address, self.child_account_address),
+            (self.issuer_address, other_address),
+        ]:
+            _history = IDXPersonalInfoHistory()
+            _history.issuer_address = issuer_address
+            _history.account_address = account_address
+            _history.event_type = PersonalInfoEventType.REGISTER
+            _history.personal_info = _off_personal_info.personal_info
+            async_db.add(_history)
+            await async_db.flush()
+            remaining_history_ids.append(_history.id)
 
         await async_db.commit()
 
@@ -90,6 +122,11 @@ class TestDeleteChildAccount:
         assert (
             await async_db.scalars(select(IDXPersonalInfo).limit(1))
         ).first() is None
+        assert (
+            await async_db.scalars(
+                select(IDXPersonalInfoHistory.id).order_by(IDXPersonalInfoHistory.id)
+            )
+        ).all() == remaining_history_ids
 
     ###########################################################################
     # Error Case
