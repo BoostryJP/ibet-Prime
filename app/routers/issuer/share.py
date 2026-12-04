@@ -4022,18 +4022,17 @@ async def list_share_token_transfer_history(
             Nullable(from_address_personal_info),
             Nullable(to_address_personal_info),
         )
-        .join(Token, IDXTransfer.token_address == Token.token_address)
         .outerjoin(
             from_address_personal_info,
             and_(
-                Token.issuer_address == from_address_personal_info.issuer_address,
+                from_address_personal_info.issuer_address == _token.issuer_address,
                 IDXTransfer.from_address == from_address_personal_info.account_address,
             ),
         )
         .outerjoin(
             to_address_personal_info,
             and_(
-                Token.issuer_address == to_address_personal_info.issuer_address,
+                to_address_personal_info.issuer_address == _token.issuer_address,
                 IDXTransfer.to_address == to_address_personal_info.account_address,
             ),
         )
