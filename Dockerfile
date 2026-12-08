@@ -102,18 +102,17 @@ RUN userdel -r ubuntu \
  && mkdir /home/apl \
  && chown -R apl:apl /home/apl
 
-# install packages
+# Install runtime libraries only; development headers stay in the builder stage.
+# libpq5 also installs the OpenSSL runtime libraries required for TLS connections.
 RUN apt-get update -q \
   && apt-get upgrade -qy \
   && apt-get install -y --no-install-recommends \
   ca-certificates \
   curl \
-  libssl-dev \
-  libpq-dev \
+  libpq5 \
   libjemalloc2 \
   language-pack-ja-base \
   language-pack-ja \
-  jq \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
