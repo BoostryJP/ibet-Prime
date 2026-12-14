@@ -3581,7 +3581,7 @@ class TestListAllDVPDeliveries:
                     "type": "missing",
                     "loc": ["query", "agent_address"],
                     "msg": "Field required",
-                    "input": {"sort_order": 1},
+                    "input": {},
                 }
             ],
         }

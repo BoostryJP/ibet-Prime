@@ -104,7 +104,7 @@ class KeepAliveHTTPSessionManager(HTTPSessionManager):
                 )
                 session_is_closed = cached_session.closed
                 session_loop = getattr(cached_session, "_loop", None)
-                session_loop_is_closed = bool(
+                session_loop_is_closed = (
                     session_loop is not None and session_loop.is_closed()
                 )
 

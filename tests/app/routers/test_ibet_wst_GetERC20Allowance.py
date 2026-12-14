@@ -134,19 +134,19 @@ class TestGetERC20Allowance:
                     "type": "missing",
                     "loc": ["query", "token_address"],
                     "msg": "Field required",
-                    "input": {"blockchain_platform": "ethereum"},
+                    "input": {},
                 },
                 {
                     "type": "missing",
                     "loc": ["query", "account_address"],
                     "msg": "Field required",
-                    "input": {"blockchain_platform": "ethereum"},
+                    "input": {},
                 },
                 {
                     "type": "missing",
                     "loc": ["query", "spender_address"],
                     "msg": "Field required",
-                    "input": {"blockchain_platform": "ethereum"},
+                    "input": {},
                 },
             ],
         }

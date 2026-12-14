@@ -105,11 +105,13 @@ RUN userdel -r ubuntu \
 # Install runtime libraries only; development headers stay in the builder stage.
 # libpq5 also installs the OpenSSL runtime libraries required for TLS connections.
 # SQLite is used by coverage reporting; its development headers are unnecessary.
+# Playwright's bundled Node.js needs libatomic1 before it can install Chromium.
 RUN apt-get update -q \
   && apt-get upgrade -qy \
   && apt-get install -y --no-install-recommends \
   ca-certificates \
   curl \
+  libatomic1 \
   libpq5 \
   libjemalloc2 \
   language-pack-ja-base \

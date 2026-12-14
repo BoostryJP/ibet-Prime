@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterable, Mapping
 from multiprocessing.shared_memory import SharedMemory
 from typing import (
     Any,
+    ClassVar,
     ItemsView,
     Iterator,
     KeysView,
@@ -71,9 +72,9 @@ class DictCache:
             "extend_incremental": 0,
         },
     }
-    memory_cache: bool = False
+    memory_cache: ClassVar[bool] = False
     caches: dict[str, CacheEntry] = {}
-    cache_sizes: SharedMemoryDict | None = None
+    cache_sizes: ClassVar[SharedMemoryDict | None] = None
 
     @staticmethod
     def initialize() -> None:
