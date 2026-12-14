@@ -35,7 +35,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=9.1.1,<10.0.0",
+    # pytest 9.2.0 can exhaust memory during collection with mock.call (#15281).
+    "pytest==9.1.1",
     "pytest-cov>=6.0.0,<8.0.0",
     "pyrefly>=1.4.1,<2.0.0",
     "pyyaml<7.0,>=6.0",
