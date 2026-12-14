@@ -18,6 +18,9 @@ updates:
       all-dependencies:
         patterns:
           - "*"
+        # Let uv dependencies with extras update individually.
+        exclude-patterns:
+          - "*[*]"
 
   - package-ecosystem: "github-actions"
     directory: "/"
