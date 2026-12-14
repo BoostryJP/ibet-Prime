@@ -1291,7 +1291,7 @@ class TestListIbetWSTTransactions:
                     "type": "missing",
                     "loc": ["query", "ibet_wst_address"],
                     "msg": "Field required",
-                    "input": {"blockchain_platform": "ethereum"},
+                    "input": {},
                 }
             ],
         }
