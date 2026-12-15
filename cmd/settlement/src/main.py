@@ -23,7 +23,6 @@ import logging
 import sys
 from typing import Annotated
 
-import click
 import httpx
 import typer
 from Crypto.Cipher import PKCS1_OAEP
@@ -44,6 +43,24 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 app = typer.Typer(pretty_exceptions_show_locals=False)
+DELIVERY_STATUS_NAMES = tuple(status.name for status in DeliveryStatus)
+
+
+def parse_delivery_status(value: str) -> str:
+    status = value.upper()
+    if status not in DELIVERY_STATUS_NAMES:
+        choices = ", ".join(DELIVERY_STATUS_NAMES)
+        raise typer.BadParameter(f"Expected one of {choices}.")
+    return status
+
+
+def complete_delivery_status(incomplete: str) -> list[str]:
+    prefix = incomplete.upper()
+    return [
+        incomplete + status[len(incomplete) :]
+        for status in DELIVERY_STATUS_NAMES
+        if status.startswith(prefix)
+    ]
 
 
 @app.command(name="list")
@@ -53,9 +70,10 @@ def list_deliveries(
     status: Annotated[
         str,
         typer.Argument(
-            click_type=click.Choice(
-                [DeliveryStatus(d).name for d in DeliveryStatus], case_sensitive=False
-            )
+            parser=parse_delivery_status,
+            autocompletion=complete_delivery_status,
+            metavar="STATUS",
+            help=f"One of {', '.join(DELIVERY_STATUS_NAMES)}.",
         ),
     ] = "delivery_confirmed",
     api_url: Annotated[
