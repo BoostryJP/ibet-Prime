@@ -19,9 +19,9 @@ SPDX-License-Identifier: Apache-2.0
 
 from datetime import UTC, datetime
 from typing import TypedDict
-from zoneinfo import ZoneInfo
 
 import pytest
+import pytz
 from httpx import AsyncClient
 from sqlalchemy import null
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,7 +57,7 @@ class TestRetrieveBatchAdditionalShareIssueStatus:
         "0e778f46-864e-4ec0-b566-21bd31cf63ff",
     ]
     created_utc = datetime(2026, 12, 16, 3, 4, 5, 123456, tzinfo=UTC)
-    created_local = created_utc.astimezone(ZoneInfo(TZ)).isoformat()
+    created_local = created_utc.astimezone(pytz.timezone(TZ)).isoformat()
 
     account_list: list[AdditionalIssueAccount] = [
         {"address": default_eth_account("user1")["address"], "amount": 1},
