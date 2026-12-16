@@ -1408,7 +1408,7 @@ async def retrieve_batch_additional_share_issue_status(
 ):
     """Retrieve the status of an accepted additional-share issuance batch.
 
-    The response includes batch-level state and the processing status of each item.
+    The response includes the batch creation time, batch-level state, and the processing status of each item.
     Personal information is included when it is available for the supplied issuer.
 
     Errors:
@@ -1473,6 +1473,11 @@ async def retrieve_batch_additional_share_issue_status(
     return json_response(
         {
             "processed": batch.processed,
+            "created": (
+                batch.created.replace(tzinfo=UTC).astimezone(local_tz).isoformat()
+                if batch.created is not None
+                else None
+            ),
             "results": [
                 {
                     "account_address": record[0].account_address,
@@ -1967,7 +1972,7 @@ async def retrieve_batch_redeem(
 ):
     """Retrieve the status of an accepted share-redemption batch.
 
-    The response includes batch-level state and the processing status of each item.
+    The response includes the batch creation time, batch-level state, and the processing status of each item.
     Personal information is included when it is available for the supplied issuer.
 
     Errors:
@@ -2032,6 +2037,11 @@ async def retrieve_batch_redeem(
     return json_response(
         {
             "processed": batch.processed,
+            "created": (
+                batch.created.replace(tzinfo=UTC).astimezone(local_tz).isoformat()
+                if batch.created is not None
+                else None
+            ),
             "results": [
                 {
                     "account_address": record[0].account_address,
