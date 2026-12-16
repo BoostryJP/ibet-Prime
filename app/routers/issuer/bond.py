@@ -1436,7 +1436,7 @@ async def retrieve_batch_additional_bond_issue_status(
 ):
     """Retrieve the status and item results of an additional-issuance batch.
 
-    The response reports aggregate processing state and current item results, including personal information when available.
+    The response reports the batch creation time, aggregate processing state, and current item results, including personal information when available.
     Poll this endpoint until the batch is marked as processed.
 
     The token, batch identifier, issuer, and issuance category must match.
@@ -1503,6 +1503,11 @@ async def retrieve_batch_additional_bond_issue_status(
     return json_response(
         {
             "processed": batch.processed,
+            "created": (
+                batch.created.replace(tzinfo=UTC).astimezone(local_tz).isoformat()
+                if batch.created is not None
+                else None
+            ),
             "results": [
                 {
                     "account_address": record[0].account_address,
@@ -1991,7 +1996,7 @@ async def retrieve_batch_bond_redemption_status(
 ):
     """Retrieve the status and item results of a bond-redemption batch.
 
-    The response reports aggregate processing state and current item results, including personal information when available.
+    The response reports the batch creation time, aggregate processing state, and current item results, including personal information when available.
     Poll this endpoint until the batch is marked as processed.
 
     The token, batch identifier, issuer, and redemption category must match.
@@ -2058,6 +2063,11 @@ async def retrieve_batch_bond_redemption_status(
     return json_response(
         {
             "processed": batch.processed,
+            "created": (
+                batch.created.replace(tzinfo=UTC).astimezone(local_tz).isoformat()
+                if batch.created is not None
+                else None
+            ),
             "results": [
                 {
                     "account_address": record[0].account_address,

@@ -1658,7 +1658,7 @@ paths:
       description: |-
         Retrieve the status and item results of an additional-issuance batch.
 
-        The response reports aggregate processing state and current item results, including personal information when available.
+        The response reports the batch creation time, aggregate processing state, and current item results, including personal information when available.
         Poll this endpoint until the batch is marked as processed.
 
         The token, batch identifier, issuer, and issuance category must match.
@@ -2065,7 +2065,7 @@ paths:
       description: |-
         Retrieve the status and item results of a bond-redemption batch.
 
-        The response reports aggregate processing state and current item results, including personal information when available.
+        The response reports the batch creation time, aggregate processing state, and current item results, including personal information when available.
         Poll this endpoint until the batch is marked as processed.
 
         The token, batch identifier, issuer, and redemption category must match.
@@ -7015,7 +7015,7 @@ paths:
       description: |-
         Retrieve the status of an accepted additional-share issuance batch.
 
-        The response includes batch-level state and the processing status of each item.
+        The response includes the batch creation time, batch-level state, and the processing status of each item.
         Personal information is included when it is available for the supplied issuer.
 
         Errors:
@@ -7423,7 +7423,7 @@ paths:
       description: |-
         Retrieve the status of an accepted share-redemption batch.
 
-        The response includes batch-level state and the processing status of each item.
+        The response includes the batch creation time, batch-level state, and the processing status of each item.
         Personal information is included when it is available for the supplied issuer.
 
         Errors:
@@ -16127,10 +16127,16 @@ components:
             $ref: '#/components/schemas/GetBatchIssueRedeemResult'
           type: array
           title: Results
+        created:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Created
       type: object
       required:
         - processed
         - results
+        - created
       title: GetBatchIssueRedeemResponse
       description: Get Batch issue/redeem upload schema (RESPONSE)
     GetBatchIssueRedeemResult:

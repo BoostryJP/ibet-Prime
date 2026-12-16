@@ -130,4 +130,5 @@ class GetBatchIssueRedeemResponse(BaseModel):
     """Get Batch issue/redeem upload schema (RESPONSE)"""
 
     processed: bool
+    created: str | None
     results: List[GetBatchIssueRedeemResult]
