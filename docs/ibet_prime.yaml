@@ -4438,13 +4438,14 @@ paths:
         - bond
       summary: Retrieve Bond Token Bulk Transfer
       description: |-
-        Retrieve item records for a bond bulk-transfer upload.
+        Retrieve bond bulk-transfer records with optional filters, sorting, and pagination.
 
-        The endpoint supports optional issuer filtering and pagination and includes available sender and recipient personal information.
-        Poll this endpoint to monitor current item statuses and transaction errors.
+        The result set total is the number of records for the upload and issuer scope.
+        Count is the number of matching records before pagination.
+        A valid query can return an empty page.
 
         Errors:
-        - 404: no matching bulk-transfer records exist for the upload and issuer filter.
+        - 404: no bulk-transfer records exist for the upload and issuer scope.
         - 422: a query or header parameter is invalid.
       operationId: RetrieveBondTokenBulkTransfer
       parameters:
@@ -4476,6 +4477,101 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: from_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the transfer source name in the
+              response
+            title: From Address Name
+          description: Partial match on the transfer source name in the response
+        - name: from_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Transfer source address
+            title: From Address
+          description: Transfer source address
+        - name: to_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the transfer destination name in the
+              response
+            title: To Address Name
+          description: Partial match on the transfer destination name in the
+            response
+        - name: to_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Transfer destination address
+            title: To Address
+          description: Transfer destination address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Transfer amount
+            title: Amount
+          description: Transfer amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
+        - name: status
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/BulkTransferRecordStatus'
+              - type: 'null'
+            description: 'Transfer record status (0: pending, 1: succeeded, 2: failed)'
+            title: Status
+          description: 'Transfer record status (0: pending, 1: succeeded, 2: failed)'
+        - name: sort_item
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/ListBulkTransferSortItem'
+              - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
+            title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
+        - name: sort_order
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SortOrder'
+            description: 'Sort order (0: ASC, 1: DESC)'
+            default: 1
+          description: 'Sort order (0: ASC, 1: DESC)'
         - name: issuer-address
           in: header
           required: false
@@ -9974,14 +10070,15 @@ paths:
         - share
       summary: Retrieve Share Token Bulk Transfer
       description: |-
-        Retrieve records for one share-token bulk-transfer upload.
+        Retrieve share bulk-transfer records with optional filters, sorting, and pagination.
 
-        Records can be filtered by issuer and paginated.
-        Each record includes source and destination personal information, processing status, and transaction error details.
+        The result set total is the number of records for the upload and issuer scope.
+        Count is the number of matching records before pagination.
+        A valid query can return an empty page.
 
         Errors:
-        - 404: no matching share bulk-transfer records exist for the upload.
-        - 422: a path, header, or query parameter is invalid.
+        - 404: no bulk-transfer records exist for the upload and issuer scope.
+        - 422: a query or header parameter is invalid.
       operationId: RetrieveShareTokenBulkTransfer
       parameters:
         - name: upload_id
@@ -10012,6 +10109,101 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: from_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the transfer source name in the
+              response
+            title: From Address Name
+          description: Partial match on the transfer source name in the response
+        - name: from_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Transfer source address
+            title: From Address
+          description: Transfer source address
+        - name: to_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the transfer destination name in the
+              response
+            title: To Address Name
+          description: Partial match on the transfer destination name in the
+            response
+        - name: to_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Transfer destination address
+            title: To Address
+          description: Transfer destination address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Transfer amount
+            title: Amount
+          description: Transfer amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
+        - name: status
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/BulkTransferRecordStatus'
+              - type: 'null'
+            description: 'Transfer record status (0: pending, 1: succeeded, 2: failed)'
+            title: Status
+          description: 'Transfer record status (0: pending, 1: succeeded, 2: failed)'
+        - name: sort_item
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/ListBulkTransferSortItem'
+              - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
+            title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
+        - name: sort_order
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SortOrder'
+            description: 'Sort order (0: ASC, 1: DESC)'
+            default: 1
+          description: 'Sort order (0: ASC, 1: DESC)'
         - name: issuer-address
           in: header
           required: false
@@ -14924,6 +15116,13 @@ components:
         - notice_type
         - metainfo
       title: BulkTransferErrorNotification
+    BulkTransferRecordStatus:
+      type: integer
+      enum:
+        - 0
+        - 1
+        - 2
+      title: BulkTransferRecordStatus
     BulkTransferUpload:
       properties:
         upload_id:
@@ -19558,6 +19757,14 @@ components:
         - uploads
       title: ListBatchRegisterPersonalInfoUploadResponse
       description: List All Batch Register PersonalInfo Upload (Response)
+    ListBulkTransferSortItem:
+      type: string
+      enum:
+        - from_address_name
+        - to_address_name
+        - amount
+        - status
+      title: ListBulkTransferSortItem
     ListIbetWSTTradesResponse:
       properties:
         result_set:
