@@ -1306,7 +1306,8 @@ paths:
       description: |-
         List a bond token's additional-issuance history.
 
-        Results support sorting and pagination and may not include a just-completed issuance until it is available.
+        Results include available target personal information and support filtering, sorting, and pagination.
+        A just-completed issuance may take time to appear.
         Failed and pending tokens are not available for this request.
 
         Errors:
@@ -1343,6 +1344,74 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: block_timestamp_from
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp lower bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp From
+          description: Inclusive block timestamp lower bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: block_timestamp_to
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp upper bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp To
+          description: Inclusive block timestamp upper bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: target_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the target name in the response
+            title: Target Address Name
+          description: Partial match on the target name in the response
+        - name: target_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Target address
+            title: Target Address
+          description: Target address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Amount
+            title: Amount
+          description: Amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
         - name: sort_item
           in: query
           required: false
@@ -1350,8 +1419,12 @@ paths:
             anyOf:
               - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
             default: block_timestamp
             title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
         - name: sort_order
           in: query
           required: false
@@ -1713,7 +1786,8 @@ paths:
       description: |-
         List a bond token's redemption history.
 
-        Results support deterministic sorting and pagination and may not include a just-completed redemption until it is available.
+        Results include available target personal information and support filtering, sorting, and pagination.
+        A just-completed redemption may take time to appear.
         Failed and pending tokens are not available for this request.
 
         Errors:
@@ -1750,6 +1824,74 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: block_timestamp_from
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp lower bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp From
+          description: Inclusive block timestamp lower bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: block_timestamp_to
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp upper bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp To
+          description: Inclusive block timestamp upper bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: target_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the target name in the response
+            title: Target Address Name
+          description: Partial match on the target name in the response
+        - name: target_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Target address
+            title: Target Address
+          description: Target address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Amount
+            title: Amount
+          description: Amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
         - name: sort_item
           in: query
           required: false
@@ -1757,8 +1899,12 @@ paths:
             anyOf:
               - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
             default: block_timestamp
             title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
         - name: sort_order
           in: query
           required: false
@@ -6757,7 +6903,7 @@ paths:
       description: |-
         List additional-issuance events for an ibetShare token.
 
-        Results support sorting and pagination.
+        Results include available target personal information and support filtering, sorting, and pagination.
         The token must exist, must not be failed, and must not be pending initial update processing.
 
         Errors:
@@ -6794,6 +6940,74 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: block_timestamp_from
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp lower bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp From
+          description: Inclusive block timestamp lower bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: block_timestamp_to
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp upper bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp To
+          description: Inclusive block timestamp upper bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: target_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the target name in the response
+            title: Target Address Name
+          description: Partial match on the target name in the response
+        - name: target_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Target address
+            title: Target Address
+          description: Target address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Amount
+            title: Amount
+          description: Amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
         - name: sort_item
           in: query
           required: false
@@ -6801,8 +7015,12 @@ paths:
             anyOf:
               - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
             default: block_timestamp
             title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
         - name: sort_order
           in: query
           required: false
@@ -7164,7 +7382,7 @@ paths:
       description: |-
         List redemption events for an ibetShare token.
 
-        Results support sorting and pagination.
+        Results include available target personal information and support filtering, sorting, and pagination.
         The token must exist, must not be failed, and must not be pending initial update processing.
 
         Errors:
@@ -7201,6 +7419,74 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: block_timestamp_from
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp lower bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp From
+          description: Inclusive block timestamp lower bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: block_timestamp_to
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp upper bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp To
+          description: Inclusive block timestamp upper bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: target_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the target name in the response
+            title: Target Address Name
+          description: Partial match on the target name in the response
+        - name: target_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Target address
+            title: Target Address
+          description: Target address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Amount
+            title: Amount
+          description: Amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
         - name: sort_item
           in: query
           required: false
@@ -7208,8 +7494,12 @@ paths:
             anyOf:
               - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
             default: block_timestamp
             title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
         - name: sort_order
           in: query
           required: false
@@ -18860,6 +19150,10 @@ components:
         block_timestamp:
           type: string
           title: Block Timestamp
+        target_address_personal_information:
+          anyOf:
+            - $ref: '#/components/schemas/PersonalInfo'
+            - type: 'null'
       type: object
       required:
         - transaction_hash
@@ -18868,6 +19162,7 @@ components:
         - target_address
         - amount
         - block_timestamp
+        - target_address_personal_information
       title: IssueRedeemEvent
       description: Issue/Redeem event
     IssueRedeemHistoryResponse:
@@ -18884,7 +19179,7 @@ components:
         - result_set
         - history
       title: IssueRedeemHistoryResponse
-      description: Issue/Redeem history
+      description: Issue/Redeem history with target personal information.
     IssueRedeemSortItem:
       type: string
       enum:
@@ -18892,6 +19187,7 @@ components:
         - locked_address
         - target_address
         - amount
+        - target_address_name
       title: IssueRedeemSortItem
       description: Issue/Redeem sort item
     IssueTokenResponse:
