@@ -1539,7 +1539,7 @@ async def list_bond_redemption_history(
 ):
     """List a bond token's redemption history.
 
-    Results include available target names and support filtering, sorting, and pagination.
+    Results include available target personal information and support filtering, sorting, and pagination.
     A just-completed redemption may take time to appear.
     Failed and pending tokens are not available for this request.
 

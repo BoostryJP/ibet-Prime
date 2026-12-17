@@ -424,7 +424,16 @@ class TestListBondRedemptionHistory:
             "token_address": self.test_token_address,
             "locked_address": self.test_locked_address,
             "target_address": self.test_target_address,
-            "target_address_personal_information": {"name": "Alice"},
+            "target_address_personal_information": {
+                "key_manager": "SELF",
+                "name": "Alice",
+                "postal_code": "1000001",
+                "address": "Test address",
+                "email": "holder@example.com",
+                "birth": "19900101",
+                "is_corporate": False,
+                "tax_category": 0,
+            },
             "amount": 10,
             "block_timestamp": self.test_block_timestamp_str[0],
         }

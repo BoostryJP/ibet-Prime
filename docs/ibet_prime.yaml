@@ -1713,7 +1713,7 @@ paths:
       description: |-
         List a bond token's redemption history.
 
-        Results include available target names and support filtering, sorting, and pagination.
+        Results include available target personal information and support filtering, sorting, and pagination.
         A just-completed redemption may take time to appear.
         Failed and pending tokens are not available for this request.
 
@@ -7143,7 +7143,7 @@ paths:
       description: |-
         List redemption events for an ibetShare token.
 
-        Results include available target names and support filtering, sorting, and pagination.
+        Results include available target personal information and support filtering, sorting, and pagination.
         The token must exist, must not be failed, and must not be pending initial update processing.
 
         Errors:
@@ -20245,7 +20245,7 @@ components:
           title: Block Timestamp
         target_address_personal_information:
           anyOf:
-            - $ref: '#/components/schemas/RedeemTargetPersonalInformation'
+            - $ref: '#/components/schemas/PersonalInfo'
             - type: 'null'
       type: object
       required:
@@ -20271,7 +20271,7 @@ components:
         - result_set
         - history
       title: RedeemHistoryResponse
-      description: Redemption history with target names.
+      description: Redemption history with target personal information.
     RedeemHistorySortItem:
       type: string
       enum:
@@ -20281,15 +20281,6 @@ components:
         - amount
         - target_address_name
       title: RedeemHistorySortItem
-    RedeemTargetPersonalInformation:
-      properties:
-        name:
-          type: string
-          title: Name
-      type: object
-      required:
-        - name
-      title: RedeemTargetPersonalInformation
     RegisterHolderExtraInfoRequest:
       properties:
         external_id1_type:

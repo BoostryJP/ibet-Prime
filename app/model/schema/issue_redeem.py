@@ -22,6 +22,7 @@ from typing import List
 from pydantic import BaseModel
 
 from app.model.schema.base import ResultSet
+from app.model.schema.personal_info import PersonalInfo
 
 ############################
 # REQUEST
@@ -51,16 +52,12 @@ class IssueRedeemHistoryResponse(BaseModel):
     history: List[IssueRedeemEvent]
 
 
-class RedeemTargetPersonalInformation(BaseModel):
-    name: str
-
-
 class RedeemHistoryEvent(IssueRedeemEvent):
-    target_address_personal_information: RedeemTargetPersonalInformation | None
+    target_address_personal_information: PersonalInfo | None
 
 
 class RedeemHistoryResponse(BaseModel):
-    """Redemption history with target names."""
+    """Redemption history with target personal information."""
 
     result_set: ResultSet
     history: list[RedeemHistoryEvent]

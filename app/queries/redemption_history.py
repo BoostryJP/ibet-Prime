@@ -21,12 +21,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytz
-from sqlalchemy import and_, func, select
+from sqlalchemy import Nullable, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config
 from app.model.db import IDXIssueRedeem, IDXIssueRedeemEventType, IDXPersonalInfo
 from app.model.schema.base import SortOrder, ValueOperator
+from app.model.schema.personal_info import PersonalInfo
 from app.model.schema.token import ListRedeemHistoryQuery, RedeemHistorySortItem
 
 local_tz = pytz.timezone(config.TZ)
@@ -55,7 +56,7 @@ async def query_redemption_history(
     registered_name = IDXPersonalInfo._personal_info["name"].as_string()  # type: ignore[reportPrivateUsage]
     target_name = func.nullif(registered_name, "")
     stmt = (
-        select(IDXIssueRedeem, target_name)
+        select(IDXIssueRedeem, Nullable(IDXPersonalInfo))
         .outerjoin(
             IDXPersonalInfo,
             and_(
@@ -124,15 +125,17 @@ async def query_redemption_history(
             "token_address": token_address,
             "locked_address": event.locked_address,
             "target_address": event.target_address,
-            "target_address_personal_information": {"name": name}
-            if name is not None
+            "target_address_personal_information": (
+                personal_info.personal_info or dict.fromkeys(PersonalInfo.model_fields)
+            )
+            if personal_info is not None
             else None,
             "amount": event.amount,
             "block_timestamp": event.block_timestamp.replace(tzinfo=UTC)
             .astimezone(local_tz)
             .isoformat(),
         }
-        for event, name in (await db.execute(stmt)).tuples()
+        for event, personal_info in (await db.execute(stmt)).tuples()
         if event.block_timestamp is not None
     ]
 

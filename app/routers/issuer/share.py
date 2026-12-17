@@ -1509,7 +1509,7 @@ async def list_share_redeem_history(
 ):
     """List redemption events for an ibetShare token.
 
-    Results include available target names and support filtering, sorting, and pagination.
+    Results include available target personal information and support filtering, sorting, and pagination.
     The token must exist, must not be failed, and must not be pending initial update processing.
 
     Errors:

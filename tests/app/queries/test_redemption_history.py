@@ -44,6 +44,15 @@ class TestQueryRedemptionHistory:
     empty_name = "0x" + "7" * 40
     null_name = "0x" + "8" * 40
     unregistered_target = "0x" + "9" * 40
+    personal_information = {
+        "key_manager": "SELF",
+        "postal_code": "1000001",
+        "address": "Test address",
+        "email": "holder@example.com",
+        "birth": "19900101",
+        "is_corporate": False,
+        "tax_category": 0,
+    }
 
     async def _prepare_redemption_history_data(self, async_db: AsyncSession) -> None:
         # prepare data: IDXPersonalInfo
@@ -53,12 +62,13 @@ class TestQueryRedemptionHistory:
             (self.issuer, self.target_z, "Z名XY"),
             (self.issuer, self.empty_name, ""),
             (self.issuer, self.null_name, None),
+            (self.other_issuer, self.unregistered_target, "Other issuer only"),
         ):
             personal_info = IDXPersonalInfo()
             personal_info.issuer_address = issuer
             personal_info.account_address = target
             personal_info.data_source = PersonalInfoDataSource.ON_CHAIN
-            personal_info.personal_info = {"name": name, "email": "holder@example.com"}
+            personal_info.personal_info = {**self.personal_information, "name": name}
             async_db.add(personal_info)
 
         # prepare data: IDXIssueRedeem
@@ -120,7 +130,10 @@ class TestQueryRedemptionHistory:
         assert page["result_set"] == {"total": 7, "count": 2, "offset": 1, "limit": 1}
         [record] = page["history"]
         assert record["amount"] == 20
-        assert record["target_address_personal_information"] == {"name": "A名%_"}
+        assert record["target_address_personal_information"] == {
+            **self.personal_information,
+            "name": "A名%_",
+        }
 
     # <Normal_2>
     # Ascending and descending sort with equal, empty, and missing names
@@ -148,7 +161,11 @@ class TestQueryRedemptionHistory:
             assert [
                 record["target_address_personal_information"]
                 for record in page["history"][-3:]
-            ] == [None, None, None]
+            ] == [
+                None,
+                {**self.personal_information, "name": None},
+                {**self.personal_information, "name": ""},
+            ]
 
     # <Normal_3>
     # Issuer scope and literal wildcard characters in name filters
@@ -161,7 +178,7 @@ class TestQueryRedemptionHistory:
             (self.issuer, "Z名%", []),
             (self.issuer, "Z名_", []),
             (self.issuer, "Other issuer", []),
-            (self.other_issuer, "Other issuer", [30, 20, 0]),
+            (self.other_issuer, "Other issuer", [70, 30, 20, 0]),
             (None, "名%_", []),
         )
 
