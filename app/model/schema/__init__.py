@@ -132,7 +132,11 @@ from .ibet_wst import (
     TransferIbetWSTRequest,
 )
 from .index import BlockNumberResponse, E2EEResponse
-from .issue_redeem import IssueRedeemEvent, IssueRedeemHistoryResponse
+from .issue_redeem import (
+    IssueRedeemEvent,
+    IssueRedeemHistoryResponse,
+    RedeemHistoryResponse,
+)
 from .ledger import (
     CreateUpdateLedgerDetailsDataRequest,
     CreateUpdateLedgerTemplateRequest,

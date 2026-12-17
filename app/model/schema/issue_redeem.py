@@ -49,3 +49,18 @@ class IssueRedeemHistoryResponse(BaseModel):
 
     result_set: ResultSet
     history: List[IssueRedeemEvent]
+
+
+class RedeemTargetPersonalInformation(BaseModel):
+    name: str
+
+
+class RedeemHistoryEvent(IssueRedeemEvent):
+    target_address_personal_information: RedeemTargetPersonalInformation | None
+
+
+class RedeemHistoryResponse(BaseModel):
+    """Redemption history with target names."""
+
+    result_set: ResultSet
+    history: list[RedeemHistoryEvent]

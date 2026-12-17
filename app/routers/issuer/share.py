@@ -175,6 +175,7 @@ from app.model.schema import (
     ListTransferHistorySortItem,
     LockEventCategory,
     PersonalInfoDataSource,
+    RedeemHistoryResponse,
     RegisterHolderExtraInfoRequest,
     RegisterPersonalInfoRequest,
     ScheduledEventIdListResponse,
@@ -188,6 +189,7 @@ from app.model.schema import (
     UpdateTransferApprovalRequest,
 )
 from app.model.schema.base import KeyManagerType, ValueOperator
+from app.queries.redemption_history import query_redemption_history
 from app.utils.check_utils import (
     address_is_valid_address,
     check_auth,
@@ -1497,7 +1499,7 @@ async def retrieve_batch_additional_share_issue_status(
 @router.get(
     "/tokens/{token_address}/redeem",
     operation_id="ListShareRedemptionHistory",
-    response_model=IssueRedeemHistoryResponse,
+    response_model=RedeemHistoryResponse,
     responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_share_redeem_history(
@@ -1507,7 +1509,7 @@ async def list_share_redeem_history(
 ):
     """List redemption events for an ibetShare token.
 
-    Results support sorting and pagination.
+    Results include available target names and support filtering, sorting, and pagination.
     The token must exist, must not be failed, and must not be pending initial update processing.
 
     Errors:
@@ -1535,75 +1537,8 @@ async def list_share_redeem_history(
     if _token.token_status == TokenStatus.PENDING:
         raise InvalidParameterError("this token is temporarily unavailable")
 
-    # Get history record
-    stmt = select(IDXIssueRedeem).where(
-        and_(
-            IDXIssueRedeem.event_type == IDXIssueRedeemEventType.REDEEM,
-            IDXIssueRedeem.token_address == token_address,
-        )
-    )
-    total = await db.scalar(
-        stmt.with_only_columns(func.count()).select_from(IDXIssueRedeem).order_by(None)
-    )
-    count = total
-
-    # Sort
-    match get_query.sort_item:
-        case IDXIssueRedeemSortItem.LOCKED_ADDRESS:
-            sort_attr = IDXIssueRedeem.locked_address
-        case IDXIssueRedeemSortItem.TARGET_ADDRESS:
-            sort_attr = IDXIssueRedeem.target_address
-        case IDXIssueRedeemSortItem.AMOUNT:
-            sort_attr = IDXIssueRedeem.amount
-        case _:
-            sort_attr = IDXIssueRedeem.block_timestamp
-
-    if get_query.sort_order == 0:  # ASC
-        stmt = stmt.order_by(sort_attr)
-        if get_query.sort_item == IDXIssueRedeemSortItem.BLOCK_TIMESTAMP:
-            stmt = stmt.order_by(IDXIssueRedeem.id)
-    else:  # DESC
-        stmt = stmt.order_by(desc(sort_attr))
-        if get_query.sort_item == IDXIssueRedeemSortItem.BLOCK_TIMESTAMP:
-            stmt = stmt.order_by(desc(IDXIssueRedeem.id))
-    if get_query.sort_item != IDXIssueRedeemSortItem.BLOCK_TIMESTAMP:
-        # NOTE: Set secondary sort for consistent results
-        stmt = stmt.order_by(desc(IDXIssueRedeem.block_timestamp))
-
-    # Pagination
-    if get_query.limit is not None:
-        stmt = stmt.limit(get_query.limit)
-    if get_query.offset is not None:
-        stmt = stmt.offset(get_query.offset)
-
-    _events: Sequence[IDXIssueRedeem] = (await db.scalars(stmt)).all()
-
-    history: list[dict[str, Any]] = []
-    for _event in _events:
-        if _event.block_timestamp is None:
-            continue
-        block_timestamp_utc = pytz.timezone("UTC").localize(_event.block_timestamp)
-        history.append(
-            {
-                "transaction_hash": _event.transaction_hash,
-                "token_address": token_address,
-                "locked_address": _event.locked_address,
-                "target_address": _event.target_address,
-                "amount": _event.amount,
-                "block_timestamp": block_timestamp_utc.astimezone(local_tz).isoformat(),
-            }
-        )
-
-    return json_response(
-        {
-            "result_set": {
-                "count": count,
-                "offset": get_query.offset,
-                "limit": get_query.limit,
-                "total": total,
-            },
-            "history": history,
-        }
+    return await query_redemption_history(
+        db, token_address, _token.issuer_address, get_query
     )
 
 

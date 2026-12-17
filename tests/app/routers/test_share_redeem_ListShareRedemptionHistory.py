@@ -17,7 +17,8 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
@@ -34,6 +35,8 @@ from app.model.db import (
     TokenType,
     TokenVersion,
 )
+from app.model.schema.base import SortOrder, ValueOperator
+from app.model.schema.token import ListRedeemHistoryQuery, RedeemHistorySortItem
 
 local_tz = timezone(config.TZ)
 
@@ -165,6 +168,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[0],
                     "block_timestamp": self.test_block_timestamp_str[0],
                 },
@@ -173,6 +177,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[2],
                     "block_timestamp": self.test_block_timestamp_str[2],
                 },
@@ -181,6 +186,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[1],
                     "block_timestamp": self.test_block_timestamp_str[1],
                 },
@@ -253,6 +259,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[1],
                     "block_timestamp": self.test_block_timestamp_str[1],
                 },
@@ -261,6 +268,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[2],
                     "block_timestamp": self.test_block_timestamp_str[2],
                 },
@@ -269,6 +277,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[0],
                     "block_timestamp": self.test_block_timestamp_str[0],
                 },
@@ -338,6 +347,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                     "token_address": self.test_token_address,
                     "locked_address": self.test_locked_address,
                     "target_address": self.test_target_address,
+                    "target_address_personal_information": None,
                     "amount": self.test_amount[2],
                     "block_timestamp": self.test_block_timestamp_str[2],
                 }
@@ -393,6 +403,81 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
             returned_amounts.append(body["history"][0]["amount"])
 
         assert returned_amounts == [10, 20, 30]
+
+    # Normal_6
+    # Pass HTTP query parameters to the redemption history query
+    @pytest.mark.asyncio
+    async def test_normal_6(
+        self,
+        async_client: AsyncClient,
+        async_db: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        # prepare data: Token
+        _token = Token()
+        _token.type = TokenType.IBET_SHARE
+        _token.tx_hash = self.test_transaction_hash
+        _token.issuer_address = self.test_issuer_address
+        _token.token_address = self.test_token_address
+        _token.abi = {}
+        _token.version = TokenVersion.V_25_09
+        async_db.add(_token)
+        await async_db.commit()
+
+        history_record = {
+            "transaction_hash": self.test_transaction_hash,
+            "token_address": self.test_token_address,
+            "locked_address": self.test_locked_address,
+            "target_address": self.test_target_address,
+            "target_address_personal_information": {"name": "Alice"},
+            "amount": 10,
+            "block_timestamp": self.test_block_timestamp_str[0],
+        }
+        result_set = {"count": 2, "offset": 1, "limit": 1, "total": 3}
+        mock_query = AsyncMock(
+            return_value={"result_set": result_set, "history": [history_record]}
+        )
+        monkeypatch.setattr(
+            "app.routers.issuer.share.query_redemption_history", mock_query
+        )
+
+        # request target API
+        resp = await async_client.get(
+            self.base_url.format(self.test_token_address),
+            params={
+                "block_timestamp_from": "2022-01-01T00:00:00Z",
+                "block_timestamp_to": "2022-01-03T00:00:00Z",
+                "target_address_name": "Alice",
+                "target_address": self.test_target_address,
+                "amount": 10,
+                "amount_operator": 1,
+                "sort_item": "target_address_name",
+                "sort_order": 0,
+                "limit": 1,
+                "offset": 1,
+            },
+        )
+
+        # assertion
+        assert resp.status_code == 200
+        assert resp.json() == {"result_set": result_set, "history": [history_record]}
+        mock_query.assert_awaited_once_with(
+            async_db,
+            self.test_token_address,
+            self.test_issuer_address,
+            ListRedeemHistoryQuery(
+                block_timestamp_from=datetime(2022, 1, 1, tzinfo=UTC),
+                block_timestamp_to=datetime(2022, 1, 3, tzinfo=UTC),
+                target_address_name="Alice",
+                target_address=self.test_target_address,
+                amount=10,
+                amount_operator=ValueOperator.GTE,
+                sort_item=RedeemHistorySortItem.TARGET_ADDRESS_NAME,
+                sort_order=SortOrder.ASC,
+                limit=1,
+                offset=1,
+            ),
+        )
 
     ###########################################################################
     # Error Case
@@ -459,12 +544,12 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
                 {
                     "ctx": {
                         "expected": "'block_timestamp', 'locked_address', "
-                        "'target_address' or 'amount'"
+                        "'target_address', 'amount' or 'target_address_name'"
                     },
                     "input": "block_timestamp12345",
                     "loc": ["query", "sort_item"],
                     "msg": "Input should be 'block_timestamp', 'locked_address', "
-                    "'target_address' or 'amount'",
+                    "'target_address', 'amount' or 'target_address_name'",
                     "type": "enum",
                 }
             ],
