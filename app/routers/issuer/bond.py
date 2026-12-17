@@ -188,6 +188,7 @@ from app.model.schema import (
     UpdateTransferApprovalRequest,
 )
 from app.model.schema.base import KeyManagerType, ValueOperator
+from app.queries.bulk_transfer import query_bulk_transfer_records
 from app.utils.check_utils import (
     address_is_valid_address,
     check_auth,
@@ -5464,140 +5465,31 @@ async def retrieve_bond_token_bulk_transfer(
     get_query: Annotated[ListBulkTransferQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """Retrieve item records for a bond bulk-transfer upload.
+    """Retrieve bond bulk-transfer records with optional filters, sorting, and pagination.
 
-    The endpoint supports optional issuer filtering and pagination and includes available sender and recipient personal information.
-    Poll this endpoint to monitor current item statuses and transaction errors.
+    The result set total is the number of records for the upload and issuer scope.
+    Count is the number of matching records before pagination.
+    A valid query can return an empty page.
 
     Errors:
-    - 404: no matching bulk-transfer records exist for the upload and issuer filter.
+    - 404: no bulk-transfer records exist for the upload and issuer scope.
     - 422: a query or header parameter is invalid.
     """
-
-    # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
-
-    # Select statement
-    from_address_personal_info = aliased(IDXPersonalInfo)
-    to_address_personal_info = aliased(IDXPersonalInfo)
-    if issuer_address is None:
-        stmt = (
-            select(BulkTransfer, from_address_personal_info, to_address_personal_info)
-            .where(
-                and_(
-                    BulkTransfer.upload_id == upload_id,
-                    BulkTransfer.token_type == TokenType.IBET_STRAIGHT_BOND,
-                )
-            )
-            .outerjoin(
-                from_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == from_address_personal_info.issuer_address,
-                    BulkTransfer.from_address
-                    == from_address_personal_info.account_address,
-                ),
-            )
-            .outerjoin(
-                to_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == to_address_personal_info.issuer_address,
-                    BulkTransfer.to_address == to_address_personal_info.account_address,
-                ),
-            )
-            .order_by(BulkTransfer.issuer_address)
-        )
-    else:
-        stmt = (
-            select(
-                BulkTransfer,
-                Nullable(from_address_personal_info),
-                Nullable(to_address_personal_info),
-            )
-            .where(
-                and_(
-                    BulkTransfer.issuer_address == issuer_address,
-                    BulkTransfer.upload_id == upload_id,
-                    BulkTransfer.token_type == TokenType.IBET_STRAIGHT_BOND,
-                )
-            )
-            .outerjoin(
-                from_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == from_address_personal_info.issuer_address,
-                    BulkTransfer.from_address
-                    == from_address_personal_info.account_address,
-                ),
-            )
-            .outerjoin(
-                to_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == to_address_personal_info.issuer_address,
-                    BulkTransfer.to_address == to_address_personal_info.account_address,
-                ),
-            )
-        )
-
-    total = await db.scalar(
-        stmt.with_only_columns(func.count()).select_from(BulkTransfer).order_by(None)
+    page = await query_bulk_transfer_records(
+        db, upload_id, TokenType.IBET_STRAIGHT_BOND, get_query, issuer_address
     )
-    count = total
-
-    # Pagination
-    if get_query.limit is not None:
-        stmt = stmt.limit(get_query.limit)
-    if get_query.offset is not None:
-        stmt = stmt.offset(get_query.offset)
-
-    # Get bulk transfer upload list
-    _bulk_transfers: Sequence[
-        tuple[BulkTransfer, IDXPersonalInfo | None, IDXPersonalInfo | None]
-    ] = (await db.execute(stmt)).tuples().all()
-    bulk_transfers: list[dict[str, Any]] = []
-    for (
-        _bulk_transfer,
-        _from_address_personal_info,
-        _to_address_personal_info,
-    ) in _bulk_transfers:
-        bulk_transfers.append(
-            {
-                "issuer_address": _bulk_transfer.issuer_address,
-                "token_type": _bulk_transfer.token_type,
-                "upload_id": _bulk_transfer.upload_id,
-                "token_address": _bulk_transfer.token_address,
-                "from_address": _bulk_transfer.from_address,
-                "from_address_personal_information": (
-                    _from_address_personal_info.personal_info
-                    if _from_address_personal_info is not None
-                    else None
-                ),
-                "to_address": _bulk_transfer.to_address,
-                "to_address_personal_information": (
-                    _to_address_personal_info.personal_info
-                    if _to_address_personal_info is not None
-                    else None
-                ),
-                "amount": _bulk_transfer.amount,
-                "status": _bulk_transfer.status,
-                "transaction_error_code": _bulk_transfer.transaction_error_code,
-                "transaction_error_message": _bulk_transfer.transaction_error_message,
-            }
-        )
-
-    if len(bulk_transfers) < 1:
+    if page.total == 0:
         raise HTTPException(status_code=404, detail="bulk transfer not found")
 
     return json_response(
         {
             "result_set": {
-                "count": count,
+                "count": page.count,
                 "offset": get_query.offset,
                 "limit": get_query.limit,
-                "total": total,
+                "total": page.total,
             },
-            "bulk_transfer_upload_records": bulk_transfers,
+            "bulk_transfer_upload_records": page.records,
         }
     )

@@ -68,6 +68,23 @@ class TestAppRoutersShareBulkTransferGET:
 
     bulk_transfer_token = "0xbB4138520af85fAfdDAACc7F0AabfE188334D0ca"
 
+    async def _prepare_bulk_transfer_query_data(self, async_db: AsyncSession) -> str:
+        upload_id = self.upload_id_list[0]
+        for amount, status in ((20, 0), (10, 0), (30, 0), (25, 2)):
+            bulk_transfer = BulkTransfer()
+            bulk_transfer.issuer_address = self.upload_issuer_list[0]["address"]
+            bulk_transfer.upload_id = upload_id
+            bulk_transfer.token_type = TokenType.IBET_SHARE
+            bulk_transfer.token_address = self.bulk_transfer_token
+            bulk_transfer.from_address = self.upload_issuer_list[1]["address"]
+            bulk_transfer.to_address = self.upload_issuer_list[2]["address"]
+            bulk_transfer.amount = amount
+            bulk_transfer.status = status
+            async_db.add(bulk_transfer)
+
+        await async_db.commit()
+        return self.test_url.format(upload_id)
+
     ###########################################################################
     # Normal Case
     ###########################################################################
@@ -432,6 +449,81 @@ class TestAppRoutersShareBulkTransferGET:
             ],
         }
 
+    # <Normal_5>
+    # Combined filters, sorting, and pagination
+    @pytest.mark.asyncio
+    async def test_normal_5(self, async_client: AsyncClient, async_db: AsyncSession):
+        # prepare data
+        url = await self._prepare_bulk_transfer_query_data(async_db)
+        issuer_address = self.upload_issuer_list[0]["address"]
+
+        # request target API
+        resp = await async_client.get(
+            url,
+            headers={"issuer-address": issuer_address},
+            params={
+                "amount": 15,
+                "amount_operator": 1,
+                "status": 0,
+                "sort_item": "amount",
+                "sort_order": 1,
+                "offset": 1,
+                "limit": 1,
+            },
+        )
+
+        # assertion
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "result_set": {"count": 2, "offset": 1, "limit": 1, "total": 4},
+            "bulk_transfer_upload_records": [
+                {
+                    "issuer_address": issuer_address,
+                    "token_type": TokenType.IBET_SHARE,
+                    "upload_id": self.upload_id_list[0],
+                    "token_address": self.bulk_transfer_token,
+                    "from_address": self.upload_issuer_list[1]["address"],
+                    "from_address_personal_information": None,
+                    "to_address": self.upload_issuer_list[2]["address"],
+                    "to_address_personal_information": None,
+                    "amount": 20,
+                    "status": 0,
+                    "transaction_error_code": None,
+                    "transaction_error_message": None,
+                }
+            ],
+        }
+
+    # <Normal_6>
+    # Empty results for a filter, an offset beyond the records, and a zero limit
+    @pytest.mark.asyncio
+    async def test_normal_6(self, async_client: AsyncClient, async_db: AsyncSession):
+        # prepare data
+        url = await self._prepare_bulk_transfer_query_data(async_db)
+        issuer_address = self.upload_issuer_list[0]["address"]
+
+        for params, count in (
+            ({"amount": 0}, 0),
+            ({"offset": 4}, 4),
+            ({"limit": 0}, 4),
+        ):
+            # request target API
+            resp = await async_client.get(
+                url, headers={"issuer-address": issuer_address}, params=params
+            )
+
+            # assertion
+            assert resp.status_code == 200
+            assert resp.json() == {
+                "result_set": {
+                    "count": count,
+                    "offset": params.get("offset"),
+                    "limit": params.get("limit"),
+                    "total": 4,
+                },
+                "bulk_transfer_upload_records": [],
+            }
+
     ###########################################################################
     # Error Case
     ###########################################################################
@@ -524,3 +616,29 @@ class TestAppRoutersShareBulkTransferGET:
             "meta": {"code": 1, "title": "NotFound"},
             "detail": "bulk transfer not found",
         }
+
+    # <Error_4>
+    # RequestValidationError
+    # Invalid filter or sort parameters
+    @pytest.mark.asyncio
+    async def test_error_4(self, async_client: AsyncClient):
+        for query_item, value in (
+            ("status", 3),
+            ("amount_operator", 3),
+            ("amount", "invalid"),
+            ("amount", -1),
+            ("amount", 2**63),
+            ("sort_item", "from_address"),
+            ("sort_order", 2),
+        ):
+            # request target API
+            resp = await async_client.get(
+                self.test_url.format(self.upload_id_list[0]), params={query_item: value}
+            )
+
+            # assertion
+            assert resp.status_code == 422
+            body = resp.json()
+            assert body["meta"] == {"code": 1, "title": "RequestValidationError"}
+            [detail] = body["detail"]
+            assert detail["loc"] == ["query", query_item]
