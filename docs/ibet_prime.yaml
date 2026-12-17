@@ -1306,7 +1306,8 @@ paths:
       description: |-
         List a bond token's additional-issuance history.
 
-        Results support sorting and pagination and may not include a just-completed issuance until it is available.
+        Results include available target personal information and support filtering, sorting, and pagination.
+        A just-completed issuance may take time to appear.
         Failed and pending tokens are not available for this request.
 
         Errors:
@@ -1343,6 +1344,74 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: block_timestamp_from
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp lower bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp From
+          description: Inclusive block timestamp lower bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: block_timestamp_to
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp upper bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp To
+          description: Inclusive block timestamp upper bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: target_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the target name in the response
+            title: Target Address Name
+          description: Partial match on the target name in the response
+        - name: target_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Target address
+            title: Target Address
+          description: Target address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Amount
+            title: Amount
+          description: Amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
         - name: sort_item
           in: query
           required: false
@@ -1350,8 +1419,12 @@ paths:
             anyOf:
               - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
             default: block_timestamp
             title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
         - name: sort_order
           in: query
           required: false
@@ -1784,11 +1857,9 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: Partial match on the redemption target name in the
-              response
+            description: Partial match on the target name in the response
             title: Target Address Name
-          description: Partial match on the redemption target name in the
-            response
+          description: Partial match on the target name in the response
         - name: target_address
           in: query
           required: false
@@ -1796,9 +1867,9 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: Redemption target address
+            description: Target address
             title: Target Address
-          description: Redemption target address
+          description: Target address
         - name: amount
           in: query
           required: false
@@ -1808,9 +1879,9 @@ paths:
                 maximum: 9223372036854775807
                 minimum: 0
               - type: 'null'
-            description: Redemption amount
+            description: Amount
             title: Amount
-          description: Redemption amount
+          description: Amount
         - name: amount_operator
           in: query
           required: false
@@ -1826,7 +1897,7 @@ paths:
           required: false
           schema:
             anyOf:
-              - $ref: '#/components/schemas/RedeemHistorySortItem'
+              - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
             description: Sort item. Records without a name appear last when
               sorting by name.
@@ -1851,7 +1922,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RedeemHistoryResponse'
+                $ref: '#/components/schemas/IssueRedeemHistoryResponse'
         '400':
           description: Invalid Parameter Error / Send Transaction Error /
             Contract Revert Error etc
@@ -6736,7 +6807,7 @@ paths:
       description: |-
         List additional-issuance events for an ibetShare token.
 
-        Results support sorting and pagination.
+        Results include available target personal information and support filtering, sorting, and pagination.
         The token must exist, must not be failed, and must not be pending initial update processing.
 
         Errors:
@@ -6773,6 +6844,74 @@ paths:
             description: Limit for pagination
             title: Limit
           description: Limit for pagination
+        - name: block_timestamp_from
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp lower bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp From
+          description: Inclusive block timestamp lower bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: block_timestamp_to
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+                format: date-time
+              - type: 'null'
+            description: Inclusive block timestamp upper bound. Uses the
+              configured timezone if no offset is supplied.
+            title: Block Timestamp To
+          description: Inclusive block timestamp upper bound. Uses the
+            configured timezone if no offset is supplied.
+        - name: target_address_name
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Partial match on the target name in the response
+            title: Target Address Name
+          description: Partial match on the target name in the response
+        - name: target_address
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            description: Target address
+            title: Target Address
+          description: Target address
+        - name: amount
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 9223372036854775807
+                minimum: 0
+              - type: 'null'
+            description: Amount
+            title: Amount
+          description: Amount
+        - name: amount_operator
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ValueOperator'
+            description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+              less than or equal). Requires amount to apply.'
+            default: 0
+          description: 'Amount comparison (0: equal, 1: greater than or equal, 2:
+            less than or equal). Requires amount to apply.'
         - name: sort_item
           in: query
           required: false
@@ -6780,8 +6919,12 @@ paths:
             anyOf:
               - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
+            description: Sort item. Records without a name appear last when
+              sorting by name.
             default: block_timestamp
             title: Sort Item
+          description: Sort item. Records without a name appear last when
+            sorting by name.
         - name: sort_order
           in: query
           required: false
@@ -7213,11 +7356,9 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: Partial match on the redemption target name in the
-              response
+            description: Partial match on the target name in the response
             title: Target Address Name
-          description: Partial match on the redemption target name in the
-            response
+          description: Partial match on the target name in the response
         - name: target_address
           in: query
           required: false
@@ -7225,9 +7366,9 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: Redemption target address
+            description: Target address
             title: Target Address
-          description: Redemption target address
+          description: Target address
         - name: amount
           in: query
           required: false
@@ -7237,9 +7378,9 @@ paths:
                 maximum: 9223372036854775807
                 minimum: 0
               - type: 'null'
-            description: Redemption amount
+            description: Amount
             title: Amount
-          description: Redemption amount
+          description: Amount
         - name: amount_operator
           in: query
           required: false
@@ -7255,7 +7396,7 @@ paths:
           required: false
           schema:
             anyOf:
-              - $ref: '#/components/schemas/RedeemHistorySortItem'
+              - $ref: '#/components/schemas/IssueRedeemSortItem'
               - type: 'null'
             description: Sort item. Records without a name appear last when
               sorting by name.
@@ -7280,7 +7421,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RedeemHistoryResponse'
+                $ref: '#/components/schemas/IssueRedeemHistoryResponse'
         '400':
           description: Invalid Parameter Error / Send Transaction Error /
             Contract Revert Error etc
@@ -18810,6 +18951,10 @@ components:
         block_timestamp:
           type: string
           title: Block Timestamp
+        target_address_personal_information:
+          anyOf:
+            - $ref: '#/components/schemas/PersonalInfo'
+            - type: 'null'
       type: object
       required:
         - transaction_hash
@@ -18818,6 +18963,7 @@ components:
         - target_address
         - amount
         - block_timestamp
+        - target_address_personal_information
       title: IssueRedeemEvent
       description: Issue/Redeem event
     IssueRedeemHistoryResponse:
@@ -18834,7 +18980,7 @@ components:
         - result_set
         - history
       title: IssueRedeemHistoryResponse
-      description: Issue/Redeem history
+      description: Issue/Redeem history with target personal information.
     IssueRedeemSortItem:
       type: string
       enum:
@@ -18842,6 +18988,7 @@ components:
         - locked_address
         - target_address
         - amount
+        - target_address_name
       title: IssueRedeemSortItem
       description: Issue/Redeem sort item
     IssueTokenResponse:
@@ -20223,64 +20370,6 @@ components:
         - log_index
       title: RecordNewFreezeLogResponse
       description: New freeze-log recording schema (RESPONSE)
-    RedeemHistoryEvent:
-      properties:
-        transaction_hash:
-          type: string
-          title: Transaction Hash
-        token_address:
-          type: string
-          title: Token Address
-        locked_address:
-          type: string
-          title: Locked Address
-        target_address:
-          type: string
-          title: Target Address
-        amount:
-          type: integer
-          title: Amount
-        block_timestamp:
-          type: string
-          title: Block Timestamp
-        target_address_personal_information:
-          anyOf:
-            - $ref: '#/components/schemas/PersonalInfo'
-            - type: 'null'
-      type: object
-      required:
-        - transaction_hash
-        - token_address
-        - locked_address
-        - target_address
-        - amount
-        - block_timestamp
-        - target_address_personal_information
-      title: RedeemHistoryEvent
-    RedeemHistoryResponse:
-      properties:
-        result_set:
-          $ref: '#/components/schemas/ResultSet'
-        history:
-          items:
-            $ref: '#/components/schemas/RedeemHistoryEvent'
-          type: array
-          title: History
-      type: object
-      required:
-        - result_set
-        - history
-      title: RedeemHistoryResponse
-      description: Redemption history with target personal information.
-    RedeemHistorySortItem:
-      type: string
-      enum:
-        - block_timestamp
-        - locked_address
-        - target_address
-        - amount
-        - target_address_name
-      title: RedeemHistorySortItem
     RegisterHolderExtraInfoRequest:
       properties:
         external_id1_type:

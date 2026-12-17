@@ -30,11 +30,11 @@ from app.model.db import (
     IDXPersonalInfo,
     PersonalInfoDataSource,
 )
-from app.model.schema.token import ListRedeemHistoryQuery
-from app.queries.redemption_history import query_redemption_history
+from app.model.schema.token import ListIssueRedeemHistoryQuery
+from app.queries.issue_redeem import query_issue_redeem_history
 
 
-class TestQueryRedemptionHistory:
+class TestQueryIssueRedeemHistory:
     issuer = "0x" + "1" * 40
     other_issuer = "0x" + "2" * 40
     token = "0x" + "3" * 40
@@ -54,7 +54,11 @@ class TestQueryRedemptionHistory:
         "tax_category": 0,
     }
 
-    async def _prepare_redemption_history_data(self, async_db: AsyncSession) -> None:
+    async def _prepare_issue_redeem_history_data(
+        self,
+        async_db: AsyncSession,
+        event_type: IDXIssueRedeemEventType = IDXIssueRedeemEventType.REDEEM,
+    ) -> None:
         # prepare data: IDXPersonalInfo
         for issuer, target, name in (
             (self.issuer, self.target_a, "A名%_"),
@@ -72,17 +76,21 @@ class TestQueryRedemptionHistory:
             async_db.add(personal_info)
 
         # prepare data: IDXIssueRedeem
-        redeem = IDXIssueRedeemEventType.REDEEM
+        other_event_type = (
+            IDXIssueRedeemEventType.ISSUE
+            if event_type == IDXIssueRedeemEventType.REDEEM
+            else IDXIssueRedeemEventType.REDEEM
+        )
         for token, event, target, amount, day in (
-            (self.token, redeem, self.target_a, 0, 1),
-            (self.token, redeem, self.target_a, 20, 2),
-            (self.token, redeem, self.target_a, 30, 2),
-            (self.token, redeem, self.target_z, 40, 3),
-            (self.token, redeem, self.empty_name, 50, 3),
-            (self.token, redeem, self.null_name, 60, 3),
-            (self.token, redeem, self.unregistered_target, 70, 3),
-            (self.token, IDXIssueRedeemEventType.ISSUE, self.target_a, 90, 2),
-            (self.other_token, redeem, self.target_a, 99, 2),
+            (self.token, event_type, self.target_a, 0, 1),
+            (self.token, event_type, self.target_a, 20, 2),
+            (self.token, event_type, self.target_a, 30, 2),
+            (self.token, event_type, self.target_z, 40, 3),
+            (self.token, event_type, self.empty_name, 50, 3),
+            (self.token, event_type, self.null_name, 60, 3),
+            (self.token, event_type, self.unregistered_target, 70, 3),
+            (self.token, other_event_type, self.target_a, 90, 2),
+            (self.other_token, event_type, self.target_a, 99, 2),
         ):
             record = IDXIssueRedeem()
             record.event_type = event
@@ -103,9 +111,12 @@ class TestQueryRedemptionHistory:
     # <Normal_1>
     # Combined filters, sorting, and pagination within the token and event scope
     @pytest.mark.asyncio
-    async def test_normal_1(self, async_db: AsyncSession):
+    @pytest.mark.parametrize("event_type", list(IDXIssueRedeemEventType))
+    async def test_normal_1(
+        self, async_db: AsyncSession, event_type: IDXIssueRedeemEventType
+    ):
         # prepare data
-        await self._prepare_redemption_history_data(async_db)
+        await self._prepare_issue_redeem_history_data(async_db, event_type)
         params = {
             "block_timestamp_from": "2022-01-01T00:00:00Z",
             "block_timestamp_to": "2022-01-02T09:00:00+09:00",
@@ -119,11 +130,12 @@ class TestQueryRedemptionHistory:
         }
 
         # request redemption history
-        page = await query_redemption_history(
+        page = await query_issue_redeem_history(
             async_db,
             self.token,
             self.issuer,
-            ListRedeemHistoryQuery.model_validate(params),
+            event_type,
+            ListIssueRedeemHistoryQuery.model_validate(params),
         )
 
         # assertion
@@ -140,18 +152,19 @@ class TestQueryRedemptionHistory:
     @pytest.mark.asyncio
     async def test_normal_2(self, async_db: AsyncSession):
         # prepare data
-        await self._prepare_redemption_history_data(async_db)
+        await self._prepare_issue_redeem_history_data(async_db)
 
         for order, expected in (
             (0, [30, 20, 0, 40, 70, 60, 50]),
             (1, [40, 30, 20, 0, 70, 60, 50]),
         ):
             # request redemption history
-            page = await query_redemption_history(
+            page = await query_issue_redeem_history(
                 async_db,
                 self.token,
                 self.issuer,
-                ListRedeemHistoryQuery.model_validate(
+                IDXIssueRedeemEventType.REDEEM,
+                ListIssueRedeemHistoryQuery.model_validate(
                     {"sort_item": "target_address_name", "sort_order": order}
                 ),
             )
@@ -172,7 +185,7 @@ class TestQueryRedemptionHistory:
     @pytest.mark.asyncio
     async def test_normal_3(self, async_db: AsyncSession):
         # prepare data
-        await self._prepare_redemption_history_data(async_db)
+        await self._prepare_issue_redeem_history_data(async_db)
         cases: tuple[tuple[str | None, str, list[int]], ...] = (
             (self.issuer, "名%_", [30, 20, 0]),
             (self.issuer, "Z名%", []),
@@ -184,11 +197,12 @@ class TestQueryRedemptionHistory:
 
         for issuer, name, expected in cases:
             # request redemption history
-            page = await query_redemption_history(
+            page = await query_issue_redeem_history(
                 async_db,
                 self.token,
                 issuer,
-                ListRedeemHistoryQuery(target_address_name=name),
+                IDXIssueRedeemEventType.REDEEM,
+                ListIssueRedeemHistoryQuery(target_address_name=name),
             )
 
             # assertion
@@ -205,7 +219,7 @@ class TestQueryRedemptionHistory:
     @pytest.mark.asyncio
     async def test_normal_4(self, async_db: AsyncSession):
         # prepare data
-        await self._prepare_redemption_history_data(async_db)
+        await self._prepare_issue_redeem_history_data(async_db)
 
         for params, count in (
             ({"amount": 999}, 0),
@@ -213,11 +227,12 @@ class TestQueryRedemptionHistory:
             ({"limit": 0}, 7),
         ):
             # request redemption history
-            page = await query_redemption_history(
+            page = await query_issue_redeem_history(
                 async_db,
                 self.token,
                 self.issuer,
-                ListRedeemHistoryQuery.model_validate(params),
+                IDXIssueRedeemEventType.REDEEM,
+                ListIssueRedeemHistoryQuery.model_validate(params),
             )
 
             # assertion
@@ -236,7 +251,7 @@ class TestQueryRedemptionHistory:
     @pytest.mark.asyncio
     async def test_normal_5(self, async_db: AsyncSession):
         # prepare data
-        await self._prepare_redemption_history_data(async_db)
+        await self._prepare_issue_redeem_history_data(async_db)
         local_from = (
             datetime(2022, 1, 2, tzinfo=UTC)
             .astimezone(timezone(config.TZ))
@@ -254,11 +269,12 @@ class TestQueryRedemptionHistory:
             ({"amount_operator": 1}, [70, 60, 50, 40, 30, 20, 0]),
         ):
             # request redemption history
-            page = await query_redemption_history(
+            page = await query_issue_redeem_history(
                 async_db,
                 self.token,
                 self.issuer,
-                ListRedeemHistoryQuery.model_validate(params),
+                IDXIssueRedeemEventType.REDEEM,
+                ListIssueRedeemHistoryQuery.model_validate(params),
             )
 
             # assertion

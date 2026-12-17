@@ -36,7 +36,7 @@ from app.model.db import (
     TokenVersion,
 )
 from app.model.schema.base import SortOrder, ValueOperator
-from app.model.schema.token import ListRedeemHistoryQuery, RedeemHistorySortItem
+from app.model.schema.token import IssueRedeemSortItem, ListIssueRedeemHistoryQuery
 
 local_tz = timezone(config.TZ)
 
@@ -405,7 +405,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
         assert returned_amounts == [10, 20, 30]
 
     # Normal_6
-    # Pass HTTP query parameters to the redemption history query
+    # Pass HTTP query parameters and the redemption event type to the history query
     @pytest.mark.asyncio
     async def test_normal_6(
         self,
@@ -447,7 +447,7 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
             return_value={"result_set": result_set, "history": [history_record]}
         )
         monkeypatch.setattr(
-            "app.routers.issuer.share.query_redemption_history", mock_query
+            "app.routers.issuer.share.query_issue_redeem_history", mock_query
         )
 
         # request target API
@@ -474,14 +474,15 @@ class TestAppRoutersShareTokensTokenAddressRedeemGET:
             async_db,
             self.test_token_address,
             self.test_issuer_address,
-            ListRedeemHistoryQuery(
+            IDXIssueRedeemEventType.REDEEM,
+            ListIssueRedeemHistoryQuery(
                 block_timestamp_from=datetime(2022, 1, 1, tzinfo=UTC),
                 block_timestamp_to=datetime(2022, 1, 3, tzinfo=UTC),
                 target_address_name="Alice",
                 target_address=self.test_target_address,
                 amount=10,
                 amount_operator=ValueOperator.GTE,
-                sort_item=RedeemHistorySortItem.TARGET_ADDRESS_NAME,
+                sort_item=IssueRedeemSortItem.TARGET_ADDRESS_NAME,
                 sort_order=SortOrder.ASC,
                 limit=1,
                 offset=1,

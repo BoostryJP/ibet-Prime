@@ -17,8 +17,6 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
-from typing import List
-
 from pydantic import BaseModel
 
 from app.model.schema.base import ResultSet
@@ -43,21 +41,11 @@ class IssueRedeemEvent(BaseModel):
     target_address: str
     amount: int
     block_timestamp: str
-
-
-class IssueRedeemHistoryResponse(BaseModel):
-    """Issue/Redeem history"""
-
-    result_set: ResultSet
-    history: List[IssueRedeemEvent]
-
-
-class RedeemHistoryEvent(IssueRedeemEvent):
     target_address_personal_information: PersonalInfo | None
 
 
-class RedeemHistoryResponse(BaseModel):
-    """Redemption history with target personal information."""
+class IssueRedeemHistoryResponse(BaseModel):
+    """Issue/Redeem history with target personal information."""
 
     result_set: ResultSet
-    history: list[RedeemHistoryEvent]
+    history: list[IssueRedeemEvent]

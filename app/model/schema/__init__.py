@@ -132,11 +132,7 @@ from .ibet_wst import (
     TransferIbetWSTRequest,
 )
 from .index import BlockNumberResponse, E2EEResponse
-from .issue_redeem import (
-    IssueRedeemEvent,
-    IssueRedeemHistoryResponse,
-    RedeemHistoryResponse,
-)
+from .issue_redeem import IssueRedeemEvent, IssueRedeemHistoryResponse
 from .ledger import (
     CreateUpdateLedgerDetailsDataRequest,
     CreateUpdateLedgerTemplateRequest,
@@ -220,7 +216,6 @@ from .token import (
     IbetStraightBondUpdate,
     IssueRedeemSortItem,
     IssueTokenResponse,
-    ListAdditionalIssuanceHistoryQuery,
     ListAllAdditionalIssueUploadQuery,
     ListAllHoldersQuery,
     ListAllHoldersSortItem,
@@ -230,7 +225,7 @@ from .token import (
     ListAllTokenLockEventsQuery,
     ListAllTokenLockEventsResponse,
     ListAllTokenLockEventsSortItem,
-    ListRedeemHistoryQuery,
+    ListIssueRedeemHistoryQuery,
     ListTokenHistorySortItem,
     ListTokenOperationLogHistoryQuery,
     ListTokenOperationLogHistoryResponse,

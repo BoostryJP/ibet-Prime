@@ -441,15 +441,7 @@ class IssueRedeemSortItem(StrEnum):
     LOCKED_ADDRESS = "locked_address"
     TARGET_ADDRESS = "target_address"
     AMOUNT = "amount"
-
-
-class ListAdditionalIssuanceHistoryQuery(BasePaginationQuery):
-    sort_item: Optional[IssueRedeemSortItem] = Field(
-        IssueRedeemSortItem.BLOCK_TIMESTAMP
-    )
-    sort_order: Optional[SortOrder] = Field(
-        SortOrder.DESC, description=SortOrder.__doc__
-    )
+    TARGET_ADDRESS_NAME = "target_address_name"
 
 
 class ListAllAdditionalIssueUploadQuery(BasePaginationQuery):
@@ -459,15 +451,7 @@ class ListAllAdditionalIssueUploadQuery(BasePaginationQuery):
     )
 
 
-class RedeemHistorySortItem(StrEnum):
-    BLOCK_TIMESTAMP = IssueRedeemSortItem.BLOCK_TIMESTAMP
-    LOCKED_ADDRESS = IssueRedeemSortItem.LOCKED_ADDRESS
-    TARGET_ADDRESS = IssueRedeemSortItem.TARGET_ADDRESS
-    AMOUNT = IssueRedeemSortItem.AMOUNT
-    TARGET_ADDRESS_NAME = "target_address_name"
-
-
-class ListRedeemHistoryQuery(BasePaginationQuery):
+class ListIssueRedeemHistoryQuery(BasePaginationQuery):
     block_timestamp_from: datetime | None = Field(
         None,
         description="Inclusive block timestamp lower bound. Uses the configured timezone if no offset is supplied.",
@@ -477,18 +461,16 @@ class ListRedeemHistoryQuery(BasePaginationQuery):
         description="Inclusive block timestamp upper bound. Uses the configured timezone if no offset is supplied.",
     )
     target_address_name: str | None = Field(
-        None, description="Partial match on the redemption target name in the response"
+        None, description="Partial match on the target name in the response"
     )
-    target_address: str | None = Field(None, description="Redemption target address")
-    amount: int | None = Field(
-        None, ge=0, le=2**63 - 1, description="Redemption amount"
-    )
+    target_address: str | None = Field(None, description="Target address")
+    amount: int | None = Field(None, ge=0, le=2**63 - 1, description="Amount")
     amount_operator: ValueOperator = Field(
         ValueOperator.EQUAL,
         description="Amount comparison (0: equal, 1: greater than or equal, 2: less than or equal). Requires amount to apply.",
     )
-    sort_item: Optional[RedeemHistorySortItem] = Field(
-        RedeemHistorySortItem.BLOCK_TIMESTAMP,
+    sort_item: Optional[IssueRedeemSortItem] = Field(
+        IssueRedeemSortItem.BLOCK_TIMESTAMP,
         description="Sort item. Records without a name appear last when sorting by name.",
     )
     sort_order: Optional[SortOrder] = Field(

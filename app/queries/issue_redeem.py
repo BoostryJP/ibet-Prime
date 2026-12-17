@@ -28,7 +28,7 @@ import config
 from app.model.db import IDXIssueRedeem, IDXIssueRedeemEventType, IDXPersonalInfo
 from app.model.schema.base import SortOrder, ValueOperator
 from app.model.schema.personal_info import PersonalInfo
-from app.model.schema.token import ListRedeemHistoryQuery, RedeemHistorySortItem
+from app.model.schema.token import IssueRedeemSortItem, ListIssueRedeemHistoryQuery
 
 local_tz = pytz.timezone(config.TZ)
 
@@ -39,14 +39,15 @@ def _to_naive_utc(value: datetime) -> datetime:
     return value.astimezone(UTC).replace(tzinfo=None)
 
 
-async def query_redemption_history(
+async def query_issue_redeem_history(
     db: AsyncSession,
     token_address: str,
     issuer_address: str | None,
-    query: ListRedeemHistoryQuery,
+    event_type: IDXIssueRedeemEventType,
+    query: ListIssueRedeemHistoryQuery,
 ) -> dict[str, Any]:
     scope = (
-        IDXIssueRedeem.event_type == IDXIssueRedeemEventType.REDEEM,
+        IDXIssueRedeem.event_type == event_type,
         IDXIssueRedeem.token_address == token_address,
     )
     total = await db.scalar(
@@ -96,20 +97,20 @@ async def query_redemption_history(
             stmt.with_only_columns(func.count()).select_from(IDXIssueRedeem)
         )
 
-    sort_item = query.sort_item or RedeemHistorySortItem.BLOCK_TIMESTAMP
+    sort_item = query.sort_item or IssueRedeemSortItem.BLOCK_TIMESTAMP
     sort_column = {
-        RedeemHistorySortItem.BLOCK_TIMESTAMP: IDXIssueRedeem.block_timestamp,
-        RedeemHistorySortItem.LOCKED_ADDRESS: IDXIssueRedeem.locked_address,
-        RedeemHistorySortItem.TARGET_ADDRESS: IDXIssueRedeem.target_address,
-        RedeemHistorySortItem.AMOUNT: IDXIssueRedeem.amount,
-        RedeemHistorySortItem.TARGET_ADDRESS_NAME: target_name,
+        IssueRedeemSortItem.BLOCK_TIMESTAMP: IDXIssueRedeem.block_timestamp,
+        IssueRedeemSortItem.LOCKED_ADDRESS: IDXIssueRedeem.locked_address,
+        IssueRedeemSortItem.TARGET_ADDRESS: IDXIssueRedeem.target_address,
+        IssueRedeemSortItem.AMOUNT: IDXIssueRedeem.amount,
+        IssueRedeemSortItem.TARGET_ADDRESS_NAME: target_name,
     }[sort_item]
     ascending = query.sort_order == SortOrder.ASC
     order = sort_column.asc() if ascending else sort_column.desc()
-    if sort_item == RedeemHistorySortItem.TARGET_ADDRESS_NAME:
+    if sort_item == IssueRedeemSortItem.TARGET_ADDRESS_NAME:
         order = order.nulls_last()
 
-    if sort_item == RedeemHistorySortItem.BLOCK_TIMESTAMP:
+    if sort_item == IssueRedeemSortItem.BLOCK_TIMESTAMP:
         stmt = stmt.order_by(
             order, IDXIssueRedeem.id.asc() if ascending else IDXIssueRedeem.id.desc()
         )
