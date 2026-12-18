@@ -36,6 +36,7 @@ from .account import (
 )
 from .batch_issue_redeem import (
     BatchIssueRedeemUploadIdResponse,
+    GetBatchIssueRedeemQuery,
     GetBatchIssueRedeemResponse,
     GetBatchIssueRedeemResult,
     ListBatchIssueRedeemUploadResponse,

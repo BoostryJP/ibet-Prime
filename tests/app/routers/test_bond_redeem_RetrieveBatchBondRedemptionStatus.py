@@ -142,6 +142,7 @@ class TestRetrieveBatchBondRedemptionStatus:
         assert resp.json() == {
             "processed": True,
             "created": self.created_local,
+            "result_set": {"count": 1, "offset": None, "limit": None, "total": 1},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -241,6 +242,7 @@ class TestRetrieveBatchBondRedemptionStatus:
         assert resp.json() == {
             "processed": True,
             "created": None,
+            "result_set": {"count": 1, "offset": None, "limit": None, "total": 1},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -341,6 +343,7 @@ class TestRetrieveBatchBondRedemptionStatus:
         assert resp.json() == {
             "processed": True,
             "created": self.created_local,
+            "result_set": {"count": 2, "offset": None, "limit": None, "total": 2},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -430,3 +433,31 @@ class TestRetrieveBatchBondRedemptionStatus:
             "meta": {"code": 1, "title": "NotFound"},
             "detail": "batch not found",
         }
+
+    # <Error_2>
+    # RequestValidationError
+    # Invalid pagination, filter, or sort parameters
+    @pytest.mark.asyncio
+    async def test_error_2(self, async_client: AsyncClient):
+        for query_item, value in (
+            ("offset", -1),
+            ("limit", -1),
+            ("amount", -1),
+            ("amount_operator", 3),
+            ("status", 3),
+            ("sort_item", "unknown"),
+            ("sort_order", 2),
+        ):
+            # request target API
+            resp = await async_client.get(
+                self.base_url.format("token_address_test", self.upload_id_list[0]),
+                headers={"issuer-address": self.account_list[0]["address"]},
+                params={query_item: value},
+            )
+
+            # assertion
+            assert resp.status_code == 422
+            body = resp.json()
+            assert body["meta"] == {"code": 1, "title": "RequestValidationError"}
+            [detail] = body["detail"]
+            assert detail["loc"] == ["query", query_item]

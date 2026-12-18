@@ -133,6 +133,7 @@ from app.model.schema import (
     BulkTransferUploadRecordResponse,
     BulkTransferUploadResponse,
     DeleteScheduledEventQuery,
+    GetBatchIssueRedeemQuery,
     GetBatchIssueRedeemResponse,
     GetBatchRegisterPersonalInfoResponse,
     HolderCountResponse,
@@ -185,6 +186,7 @@ from app.model.schema import (
     UpdateTransferApprovalRequest,
 )
 from app.model.schema.base import KeyManagerType, ValueOperator
+from app.queries.batch_issue_redeem import query_batch_issue_redeem_detail
 from app.queries.bulk_transfer import query_bulk_transfer_records
 from app.queries.issue_redeem import query_issue_redeem_history
 from app.utils.check_utils import (
@@ -1370,94 +1372,31 @@ async def retrieve_batch_additional_bond_issue_status(
     token_address: Annotated[str, Path()],
     batch_id: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
+    get_query: Annotated[GetBatchIssueRedeemQuery, Query()],
 ):
-    """Retrieve the status and item results of an additional-issuance batch.
+    """Retrieve the batch status and paginated results of an additional-issuance batch.
 
-    The response reports the batch creation time, aggregate processing state, and current item results, including personal information when available.
-    Poll this endpoint until the batch is marked as processed.
-
-    The token, batch identifier, issuer, and issuance category must match.
+    Total is the number of batch items and count is the number matching the filters before pagination.
+    Use offset=0 and limit=0 to poll processed and the counts with an empty results array.
 
     Errors:
-    - 404: no matching batch exists for the supplied token and issuer.
-    - 422: a header is invalid.
+    - 404: no matching batch exists for the token, issuer, category, and batch ID.
+    - 422: a query or header parameter is invalid.
     """
-
-    # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
-
-    # Upload Existence Check
-    batch: Optional[BatchIssueRedeemUpload] = (
-        await db.scalars(
-            select(BatchIssueRedeemUpload)
-            .where(
-                and_(
-                    BatchIssueRedeemUpload.upload_id == batch_id,
-                    BatchIssueRedeemUpload.issuer_address == issuer_address,
-                    BatchIssueRedeemUpload.token_type == TokenType.IBET_STRAIGHT_BOND,
-                    BatchIssueRedeemUpload.token_address == token_address,
-                    BatchIssueRedeemUpload.category
-                    == BatchIssueRedeemProcessingCategory.ISSUE,
-                )
-            )
-            .limit(1)
-        )
-    ).first()
-    if batch is None:
+    detail = await query_batch_issue_redeem_detail(
+        db,
+        batch_id=batch_id,
+        issuer_address=issuer_address,
+        token_type=TokenType.IBET_STRAIGHT_BOND,
+        token_address=token_address,
+        category=BatchIssueRedeemProcessingCategory.ISSUE,
+        query=get_query,
+    )
+    if detail is None:
         raise HTTPException(status_code=404, detail="batch not found")
 
-    # Get Batch Records
-    record_list: Sequence[tuple[BatchIssueRedeem, IDXPersonalInfo | None]] = (
-        (
-            await db.execute(
-                select(BatchIssueRedeem, IDXPersonalInfo)
-                .outerjoin(
-                    IDXPersonalInfo,
-                    and_(
-                        BatchIssueRedeem.account_address
-                        == IDXPersonalInfo.account_address,
-                        IDXPersonalInfo.issuer_address == issuer_address,
-                    ),
-                )
-                .where(BatchIssueRedeem.upload_id == batch_id)
-            )
-        )
-        .tuples()
-        .all()
-    )
-
-    personal_info_default: dict[str, None] = {
-        "key_manager": None,
-        "name": None,
-        "postal_code": None,
-        "address": None,
-        "email": None,
-        "birth": None,
-        "is_corporate": None,
-        "tax_category": None,
-    }
-
-    return json_response(
-        {
-            "processed": batch.processed,
-            "created": (
-                batch.created.replace(tzinfo=UTC).astimezone(local_tz).isoformat()
-                if batch.created is not None
-                else None
-            ),
-            "results": [
-                {
-                    "account_address": record[0].account_address,
-                    "amount": record[0].amount,
-                    "status": record[0].status,
-                    "personal_information": (
-                        record[1].personal_info if record[1] else personal_info_default
-                    ),
-                }
-                for record in record_list
-            ],
-        }
-    )
+    return json_response(detail)
 
 
 # GET: /bond/tokens/{token_address}/redeem
@@ -1868,94 +1807,31 @@ async def retrieve_batch_bond_redemption_status(
     token_address: Annotated[str, Path()],
     batch_id: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
+    get_query: Annotated[GetBatchIssueRedeemQuery, Query()],
 ):
-    """Retrieve the status and item results of a bond-redemption batch.
+    """Retrieve the batch status and paginated results of a redemption batch.
 
-    The response reports the batch creation time, aggregate processing state, and current item results, including personal information when available.
-    Poll this endpoint until the batch is marked as processed.
-
-    The token, batch identifier, issuer, and redemption category must match.
+    Total is the number of batch items and count is the number matching the filters before pagination.
+    Use offset=0 and limit=0 to poll processed and the counts with an empty results array.
 
     Errors:
-    - 404: no matching batch exists for the supplied token and issuer.
-    - 422: a header is invalid.
+    - 404: no matching batch exists for the token, issuer, category, and batch ID.
+    - 422: a query or header parameter is invalid.
     """
-
-    # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
-
-    # Upload Existence Check
-    batch: Optional[BatchIssueRedeemUpload] = (
-        await db.scalars(
-            select(BatchIssueRedeemUpload)
-            .where(
-                and_(
-                    BatchIssueRedeemUpload.upload_id == batch_id,
-                    BatchIssueRedeemUpload.issuer_address == issuer_address,
-                    BatchIssueRedeemUpload.token_type == TokenType.IBET_STRAIGHT_BOND,
-                    BatchIssueRedeemUpload.token_address == token_address,
-                    BatchIssueRedeemUpload.category
-                    == BatchIssueRedeemProcessingCategory.REDEEM,
-                )
-            )
-            .limit(1)
-        )
-    ).first()
-    if batch is None:
+    detail = await query_batch_issue_redeem_detail(
+        db,
+        batch_id=batch_id,
+        issuer_address=issuer_address,
+        token_type=TokenType.IBET_STRAIGHT_BOND,
+        token_address=token_address,
+        category=BatchIssueRedeemProcessingCategory.REDEEM,
+        query=get_query,
+    )
+    if detail is None:
         raise HTTPException(status_code=404, detail="batch not found")
 
-    # Get Batch Records
-    record_list: Sequence[tuple[BatchIssueRedeem, IDXPersonalInfo | None]] = (
-        (
-            await db.execute(
-                select(BatchIssueRedeem, IDXPersonalInfo)
-                .outerjoin(
-                    IDXPersonalInfo,
-                    and_(
-                        BatchIssueRedeem.account_address
-                        == IDXPersonalInfo.account_address,
-                        IDXPersonalInfo.issuer_address == issuer_address,
-                    ),
-                )
-                .where(BatchIssueRedeem.upload_id == batch_id)
-            )
-        )
-        .tuples()
-        .all()
-    )
-
-    personal_info_default: dict[str, None] = {
-        "key_manager": None,
-        "name": None,
-        "postal_code": None,
-        "address": None,
-        "email": None,
-        "birth": None,
-        "is_corporate": None,
-        "tax_category": None,
-    }
-
-    return json_response(
-        {
-            "processed": batch.processed,
-            "created": (
-                batch.created.replace(tzinfo=UTC).astimezone(local_tz).isoformat()
-                if batch.created is not None
-                else None
-            ),
-            "results": [
-                {
-                    "account_address": record[0].account_address,
-                    "amount": record[0].amount,
-                    "status": record[0].status,
-                    "personal_information": (
-                        record[1].personal_info if record[1] else personal_info_default
-                    ),
-                }
-                for record in record_list
-            ],
-        }
-    )
+    return json_response(detail)
 
 
 # GET: /bond/tokens/{token_address}/scheduled_events
