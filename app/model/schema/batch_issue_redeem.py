@@ -17,18 +17,56 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+from enum import IntEnum, StrEnum
 from typing import List
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .base import ResultSet, TokenType
+from .base import BasePaginationQuery, ResultSet, SortOrder, TokenType, ValueOperator
 from .personal_info import PersonalInfo
+
+
+############################
+# REQUEST
+############################
+class BatchIssueRedeemRecordStatus(IntEnum):
+    PENDING = 0
+    SUCCEEDED = 1
+    FAILED = 2
+
+
+class BatchIssueRedeemSortItem(StrEnum):
+    ACCOUNT_NAME = "account_name"
+    ACCOUNT_ADDRESS = "account_address"
+    AMOUNT = "amount"
+    STATUS = "status"
+
+
+class GetBatchIssueRedeemQuery(BasePaginationQuery):
+    account_name: str | None = Field(
+        None, description="Partial match on personal_information.name"
+    )
+    account_address: str | None = Field(
+        None, description="Partial match on the account address"
+    )
+    amount: int | None = Field(None, ge=0, le=2**63 - 1, description="Amount")
+    amount_operator: ValueOperator = Field(
+        ValueOperator.EQUAL,
+        description="Amount comparison (0: equal, 1: greater than or equal, 2: less than or equal). Requires amount to apply.",
+    )
+    status: BatchIssueRedeemRecordStatus | None = Field(
+        None, description="Item status (0: pending, 1: succeeded, 2: failed)"
+    )
+    sort_item: BatchIssueRedeemSortItem | None = Field(
+        None,
+        description="Sort item. Records without a name appear last when sorting by name.",
+    )
+    sort_order: SortOrder = Field(SortOrder.DESC, description=SortOrder.__doc__)
+
 
 ############################
 # RESPONSE
 ############################
-
-
 class BatchIssueRedeemUpload(BaseModel):
     """Batch issue/redeem Upload"""
 
@@ -131,4 +169,5 @@ class GetBatchIssueRedeemResponse(BaseModel):
 
     processed: bool
     created: str | None
+    result_set: ResultSet
     results: List[GetBatchIssueRedeemResult]

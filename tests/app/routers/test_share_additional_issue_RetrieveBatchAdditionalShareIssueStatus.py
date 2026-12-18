@@ -142,6 +142,7 @@ class TestRetrieveBatchAdditionalShareIssueStatus:
         assert resp.json() == {
             "processed": True,
             "created": self.created_local,
+            "result_set": {"count": 1, "offset": None, "limit": None, "total": 1},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -241,6 +242,7 @@ class TestRetrieveBatchAdditionalShareIssueStatus:
         assert resp.json() == {
             "processed": True,
             "created": None,
+            "result_set": {"count": 1, "offset": None, "limit": None, "total": 1},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -341,6 +343,7 @@ class TestRetrieveBatchAdditionalShareIssueStatus:
         assert resp.json() == {
             "processed": True,
             "created": self.created_local,
+            "result_set": {"count": 2, "offset": None, "limit": None, "total": 2},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
