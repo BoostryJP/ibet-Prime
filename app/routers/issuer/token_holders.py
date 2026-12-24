@@ -25,6 +25,7 @@ import pytz
 from fastapi import APIRouter, Header, Path, Query
 from fastapi.exceptions import HTTPException
 from sqlalchemy import and_, asc, desc, func, select
+from sqlalchemy.orm import defer
 
 import config
 from app.database import DBAsyncSession
@@ -78,7 +79,14 @@ async def list_all_token_holders_personal_info(
     issuer_address: Annotated[str, Header()],
     get_query: Annotated[ListTokenHoldersPersonalInfoQuery, Query()],
 ):
-    """Lists the personal information of all registered holders linked to the token issuer"""
+    """List registered holder personal information for an issuer.
+
+    Results can be filtered by account, key-management type, and creation or modification time.
+    They can be sorted and paginated; `total` is calculated before the account and time filters.
+
+    Errors:
+    - 422: a query parameter or required `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -90,11 +98,11 @@ async def list_all_token_holders_personal_info(
     match get_query.key_manager_type:
         case KeyManagerType.SELF:
             stmt = stmt.where(
-                IDXPersonalInfo._personal_info["key_manager"].as_string() == "SELF"  # pyright: ignore[reportPrivateUsage]
+                IDXPersonalInfo._personal_info["key_manager"].as_string() == "SELF"
             )
         case KeyManagerType.OTHERS:
             stmt = stmt.where(
-                IDXPersonalInfo._personal_info["key_manager"].as_string() != "SELF"  # pyright: ignore[reportPrivateUsage]
+                IDXPersonalInfo._personal_info["key_manager"].as_string() != "SELF"
             )
         case _:
             pass
@@ -187,7 +195,14 @@ async def list_all_token_holders_personal_info_history(
     issuer_address: Annotated[str, Header()],
     get_query: Annotated[ListTokenHoldersPersonalInfoHistoryQuery, Query()],
 ):
-    """List personal information historical data"""
+    """List personal-information history for an issuer.
+
+    Results can be filtered by account, event type, key-management type, block timestamp, and creation time.
+    They are ordered by block timestamp, then paginated.
+
+    Errors:
+    - 422: a query parameter or required `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -300,7 +315,7 @@ async def list_all_token_holders_personal_info_history(
     "/holders/{token_address}/collection",
     operation_id="CreateTokenHoldersCollection",
     response_model=CreateTokenHoldersListResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def create_token_holders_collection(
     db: DBAsyncSession,
@@ -311,7 +326,19 @@ async def create_token_holders_collection(
     ),
     issuer_address: str = Header(...),
 ):
-    """Create token holders collection"""
+    """Request creation of a token-holder snapshot.
+
+    The block number must not be in the future, and the list ID must be globally unique.
+    If a non-failed snapshot already exists for the same token and block, its status and list ID are returned without creating another request.
+
+    A successful response means the request was accepted, not that collection is complete.
+    Poll the snapshot endpoints to confirm completion.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending, the block is in the future, or `list_id` is already used.
+    - 404: the issuer does not own an existing, non-failed token at `token_address`.
+    - 422: the request body or a path/header parameter is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -320,6 +347,7 @@ async def create_token_holders_collection(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.token_address == token_address,
@@ -394,7 +422,7 @@ async def create_token_holders_collection(
     "/holders/{token_address}/collection",
     operation_id="ListAllTokenHoldersCollections",
     response_model=ListAllTokenHolderCollectionsResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_all_token_holders_collections(
     db: DBAsyncSession,
@@ -405,7 +433,16 @@ async def list_all_token_holders_collections(
     offset: Optional[int] = Query(None),
     limit: Optional[int] = Query(None),
 ):
-    """List all token holders collections"""
+    """List token-holder snapshot requests for a token.
+
+    Collections can be filtered by batch status, ordered by creation time, and paginated.
+    An optional issuer header restricts the token to one owned by that issuer.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending and temporarily unavailable.
+    - 404: the token does not exist, is failed, or is not owned by the supplied issuer.
+    - 422: a path, query, or header parameter is invalid.
+    """
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
 
@@ -414,6 +451,7 @@ async def list_all_token_holders_collections(
         _token = (
             await db.scalars(
                 select(Token)
+                .options(defer(Token.abi))
                 .where(
                     and_(
                         Token.token_address == token_address,
@@ -428,6 +466,7 @@ async def list_all_token_holders_collections(
         _token = (
             await db.scalars(
                 select(Token)
+                .options(defer(Token.abi))
                 .where(
                     and_(
                         Token.token_address == token_address,
@@ -509,7 +548,7 @@ async def list_all_token_holders_collections(
     "/holders/{token_address}/collection/{list_id}",
     operation_id="RetrieveTokenHoldersCollection",
     response_model=RetrieveTokenHoldersListResponse,
-    responses=get_routers_responses(404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def retrieve_token_holders_collection(
     db: DBAsyncSession,
@@ -524,7 +563,18 @@ async def retrieve_token_holders_collection(
     issuer_address: Annotated[str, Header()],
     get_query: Annotated[RetrieveTokenHoldersCollectionQuery, Query()],
 ):
-    """Retrieve token holders collection"""
+    """Retrieve holders from one token-holder snapshot.
+
+    The token, issuer, and UUID list ID are validated before the response includes available personal information.
+    Results can be filtered by balances, account, holder attributes, and key manager, then sorted and paginated.
+
+    The response includes the snapshot status and can contain partial holder data while collection is still in progress.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending, `list_id` is not UUIDv4, or the list belongs to another token.
+    - 404: the token or holder list does not exist for the issuer.
+    - 422: a path, query, or header parameter is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -533,6 +583,7 @@ async def retrieve_token_holders_collection(
     _token = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.token_address == token_address,
@@ -586,6 +637,21 @@ async def retrieve_token_holders_collection(
         stmt.with_only_columns(func.count()).select_from(TokenHolder).order_by(None)
     )
 
+    total_balance = func.coalesce(TokenHolder.hold_balance, 0) + func.coalesce(
+        TokenHolder.locked_balance, 0
+    )
+    if (
+        get_query.total_balance is not None
+        and get_query.total_balance_operator is not None
+    ):
+        match get_query.total_balance_operator:
+            case ValueOperator.EQUAL:
+                stmt = stmt.where(total_balance == get_query.total_balance)
+            case ValueOperator.GTE:
+                stmt = stmt.where(total_balance >= get_query.total_balance)
+            case ValueOperator.LTE:
+                stmt = stmt.where(total_balance <= get_query.total_balance)
+
     if (
         get_query.hold_balance is not None
         and get_query.hold_balance_operator is not None
@@ -621,15 +687,22 @@ async def retrieve_token_holders_collection(
             TokenHolder.account_address.like("%" + get_query.account_address + "%")
         )
 
+    if get_query.holder_name is not None:
+        stmt = stmt.where(
+            IDXPersonalInfo._personal_info["name"]
+            .as_string()
+            .like("%" + get_query.holder_name + "%")
+        )
+
     if get_query.tax_category is not None:
         stmt = stmt.where(
-            IDXPersonalInfo._personal_info["tax_category"].as_integer()  # pyright: ignore[reportPrivateUsage]
+            IDXPersonalInfo._personal_info["tax_category"].as_integer()
             == get_query.tax_category
         )
 
     if get_query.key_manager is not None:
         stmt = stmt.where(
-            IDXPersonalInfo._personal_info["key_manager"]  # pyright: ignore[reportPrivateUsage]
+            IDXPersonalInfo._personal_info["key_manager"]
             .as_string()
             .like("%" + get_query.key_manager + "%")
         )
@@ -639,10 +712,14 @@ async def retrieve_token_holders_collection(
     )
 
     # Sort
-    if get_query.sort_item == RetrieveTokenHoldersCollectionSortItem.tax_category:
-        sort_attr = IDXPersonalInfo._personal_info["tax_category"].as_integer()  # pyright: ignore[reportPrivateUsage]
+    if get_query.sort_item == RetrieveTokenHoldersCollectionSortItem.total_balance:
+        sort_attr = total_balance
+    elif get_query.sort_item == RetrieveTokenHoldersCollectionSortItem.tax_category:
+        sort_attr = IDXPersonalInfo._personal_info["tax_category"].as_integer()
     elif get_query.sort_item == RetrieveTokenHoldersCollectionSortItem.key_manager:
-        sort_attr = IDXPersonalInfo._personal_info["key_manager"].as_string()  # pyright: ignore[reportPrivateUsage]
+        sort_attr = IDXPersonalInfo._personal_info["key_manager"].as_string()
+    elif get_query.sort_item == RetrieveTokenHoldersCollectionSortItem.holder_name:
+        sort_attr = IDXPersonalInfo._personal_info["name"].as_string()
     else:
         sort_attr = getattr(
             TokenHolder,
@@ -673,7 +750,7 @@ async def retrieve_token_holders_collection(
         Sequence[tuple[TokenHolder, IDXPersonalInfo | None]],
         (await db.execute(stmt)).tuples().all(),
     )
-    personal_info_default = {
+    personal_info_default: dict[str, None] = {
         "key_manager": None,
         "name": None,
         "postal_code": None,
@@ -686,6 +763,8 @@ async def retrieve_token_holders_collection(
     token_holders = [
         {
             **_token_holder[0].json(),
+            "total_balance": (_token_holder[0].hold_balance or 0)
+            + (_token_holder[0].locked_balance or 0),
             "personal_information": (
                 _token_holder[1].personal_info
                 if _token_holder[1] is not None

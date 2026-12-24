@@ -17,11 +17,12 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+from enum import IntEnum, StrEnum
 from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from .base import BasePaginationQuery, ResultSet, TokenType
+from .base import BasePaginationQuery, ResultSet, SortOrder, TokenType, ValueOperator
 from .personal_info import PersonalInfo
 from .token import IbetShareTransfer, IbetStraightBondTransfer
 
@@ -90,8 +91,42 @@ class ListBulkTransferUploadQuery(BasePaginationQuery):
     )
 
 
+class BulkTransferRecordStatus(IntEnum):
+    PENDING = 0
+    SUCCEEDED = 1
+    FAILED = 2
+
+
+class ListBulkTransferSortItem(StrEnum):
+    FROM_ADDRESS_NAME = "from_address_name"
+    TO_ADDRESS_NAME = "to_address_name"
+    AMOUNT = "amount"
+    STATUS = "status"
+
+
 class ListBulkTransferQuery(BasePaginationQuery):
-    pass
+    from_address_name: str | None = Field(
+        None, description="Partial match on the transfer source name in the response"
+    )
+    from_address: str | None = Field(None, description="Transfer source address")
+    to_address_name: str | None = Field(
+        None,
+        description="Partial match on the transfer destination name in the response",
+    )
+    to_address: str | None = Field(None, description="Transfer destination address")
+    amount: int | None = Field(None, ge=0, le=2**63 - 1, description="Transfer amount")
+    amount_operator: ValueOperator = Field(
+        ValueOperator.EQUAL,
+        description="Amount comparison (0: equal, 1: greater than or equal, 2: less than or equal). Requires amount to apply.",
+    )
+    status: BulkTransferRecordStatus | None = Field(
+        None, description="Transfer record status (0: pending, 1: succeeded, 2: failed)"
+    )
+    sort_item: ListBulkTransferSortItem | None = Field(
+        None,
+        description="Sort item. Records without a name appear last when sorting by name.",
+    )
+    sort_order: SortOrder = Field(SortOrder.DESC, description=SortOrder.__doc__)
 
 
 ############################
@@ -108,7 +143,7 @@ class BulkTransferUploadResponse(BaseModel):
 
     result_set: ResultSet
     bulk_transfer_uploads: list[BulkTransferUpload] = Field(
-        default=[], description="Bulk transfer uploads"
+        default=list[BulkTransferUpload](), description="Bulk transfer uploads"
     )
 
 

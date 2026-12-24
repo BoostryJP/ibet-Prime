@@ -45,7 +45,7 @@ from sqlalchemy import (
     or_,
     select,
 )
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, defer
 from sqlalchemy.sql.functions import coalesce
 
 import config
@@ -84,7 +84,6 @@ from app.model.db import (
     IbetWSTTxStatus,
     IbetWSTTxType,
     IbetWSTVersion,
-    IDXIssueRedeem,
     IDXIssueRedeemEventType,
     IDXLock,
     IDXLockedPosition,
@@ -134,6 +133,7 @@ from app.model.schema import (
     BulkTransferUploadRecordResponse,
     BulkTransferUploadResponse,
     DeleteScheduledEventQuery,
+    GetBatchIssueRedeemQuery,
     GetBatchIssueRedeemResponse,
     GetBatchRegisterPersonalInfoResponse,
     HolderCountResponse,
@@ -148,9 +148,7 @@ from app.model.schema import (
     IbetStraightBondTransfer,
     IbetStraightBondUpdate,
     IssueRedeemHistoryResponse,
-    IssueRedeemSortItem,
     IssueTokenResponse,
-    ListAdditionalIssuanceHistoryQuery,
     ListAllAdditionalIssueUploadQuery,
     ListAllHoldersQuery,
     ListAllHoldersSortItem,
@@ -164,7 +162,7 @@ from app.model.schema import (
     ListBatchRegisterPersonalInfoUploadResponse,
     ListBulkTransferQuery,
     ListBulkTransferUploadQuery,
-    ListRedeemHistoryQuery,
+    ListIssueRedeemHistoryQuery,
     ListSpecificTokenTransferApprovalHistoryQuery,
     ListTokenHistorySortItem,
     ListTokenOperationLogHistoryQuery,
@@ -188,6 +186,9 @@ from app.model.schema import (
     UpdateTransferApprovalRequest,
 )
 from app.model.schema.base import KeyManagerType, ValueOperator
+from app.queries.batch_issue_redeem import query_batch_issue_redeem_detail
+from app.queries.bulk_transfer import query_bulk_transfer_records
+from app.queries.issue_redeem import query_issue_redeem_history
 from app.utils.check_utils import (
     address_is_valid_address,
     check_auth,
@@ -296,7 +297,7 @@ def _decode_private_key(
     "/tokens",
     operation_id="IssueBondToken",
     response_model=IssueTokenResponse,
-    responses=get_routers_responses(422, 401, AuthorizationError, SendTransactionError),
+    responses=get_routers_responses(AuthorizationError, 422, SendTransactionError),
 )
 async def issue_bond_token(
     db: DBAsyncSession,
@@ -306,7 +307,21 @@ async def issue_bond_token(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Issue ibetStraightBond token"""
+    """Issue an ibetStraightBond token.
+
+    The request completes after the token is deployed.
+
+    If any update-only field is supplied, initial updates are queued and the returned token status is `PENDING`.
+    Otherwise, the returned token status is `SUCCEEDED`.
+    Requested IbetWST activation is queued and can be confirmed with the token retrieval endpoint.
+
+    The request must authenticate with an EOA password or auth token.
+
+    Errors:
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): token issuance cannot be submitted.
+    """
 
     # Validate Headers
     validate_headers(
@@ -521,7 +536,13 @@ async def list_all_bond_tokens(
     db: DBAsyncSession,
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List all issued bond tokens"""
+    """List issued bond tokens, with optional issuer filtering.
+
+    Each result includes the current token attributes, token status, contract version, and IbetWST settings.
+
+    Errors:
+    - 422: `issuer-address` is present but invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -531,6 +552,7 @@ async def list_all_bond_tokens(
         tokens: Sequence[Token] = (
             await db.scalars(
                 select(Token)
+                .options(defer(Token.abi))
                 .where(Token.type == TokenType.IBET_STRAIGHT_BOND)
                 .order_by(Token.id)
             )
@@ -539,6 +561,7 @@ async def list_all_bond_tokens(
         tokens: Sequence[Token] = (
             await db.scalars(
                 select(Token)
+                .options(defer(Token.abi))
                 .where(
                     and_(
                         Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -598,16 +621,25 @@ async def list_all_bond_tokens(
     "/tokens/{token_address}",
     operation_id="RetrieveBondToken",
     response_model=IbetStraightBondResponse,
-    responses=get_routers_responses(404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404),
 )
 async def retrieve_bond_token(
     db: DBAsyncSession, token_address: Annotated[str, Path()]
 ):
-    """Retrieve the bond token"""
+    """Retrieve an issued bond token.
+
+    The response includes current token attributes, token status, contract version, and IbetWST settings.
+    Failed tokens are treated as not found.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): issuance processing is still pending.
+    - 404: the token is not present or failed.
+    """
     # Get Token
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -664,14 +696,13 @@ async def retrieve_bond_token(
     operation_id="UpdateBondToken",
     response_model=None,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
-        SendTransactionError,
         OperationNotSupportedVersionError,
         OperationNotAllowedStateError,
+        AuthorizationError,
+        404,
+        422,
+        SendTransactionError,
     ),
 )
 async def update_bond_token(
@@ -683,7 +714,24 @@ async def update_bond_token(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Update the bond token"""
+    """Update bond token contract attributes.
+
+    The request completes after the token update succeeds.
+    Requested IbetWST activation is accepted for later completion and can be confirmed with the token retrieval endpoint.
+    Only the authenticated issuer's non-failed token can be updated.
+
+    The token must not be pending, and requested attributes must be supported by its contract version.
+    IbetWST activation is ignored for blockchains already activated.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 400 `OperationNotSupportedVersionError` (code 6): an attribute is unsupported by the token version.
+    - 400 `OperationNotAllowedStateError` (code 102): an IbetWST deployment is already in progress.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the authenticated issuer.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): the update transaction cannot be sent.
+    """
 
     # Validate Headers
     validate_headers(
@@ -708,6 +756,7 @@ async def update_bond_token(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -874,14 +923,21 @@ async def update_bond_token(
     "/tokens/{token_address}/history",
     operation_id="ListBondOperationLogHistory",
     response_model=ListTokenOperationLogHistoryResponse,
-    responses=get_routers_responses(404, InvalidParameterError),
+    responses=get_routers_responses(422),
 )
 async def list_bond_operation_log_history(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
     request_query: Annotated[ListTokenOperationLogHistoryQuery, Query()],
 ):
-    """List all bond token operation log history"""
+    """List a bond token's operation-log history.
+
+    Results can be filtered by operation category, modified-content text, and creation dates.
+    The endpoint supports deterministic sorting and pagination and returns counts both before and after filtering.
+
+    Errors:
+    - 422: a query parameter is invalid.
+    """
     stmt = select(TokenUpdateOperationLog).where(
         and_(
             TokenUpdateOperationLog.type == TokenType.IBET_STRAIGHT_BOND,
@@ -979,18 +1035,29 @@ async def list_bond_operation_log_history(
     "/tokens/{token_address}/additional_issue",
     operation_id="ListBondAdditionalIssuanceHistory",
     response_model=IssueRedeemHistoryResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_bond_additional_issuance_history(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
-    request_query: Annotated[ListAdditionalIssuanceHistoryQuery, Query()],
+    get_query: Annotated[ListIssueRedeemHistoryQuery, Query()],
 ):
-    """List bond additional issuance history"""
+    """List a bond token's additional-issuance history.
+
+    Results include available target personal information and support filtering, sorting, and pagination.
+    A just-completed issuance may take time to appear.
+    Failed and pending tokens are not available for this request.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 404: the token is not present or failed.
+    - 422: a query parameter is invalid.
+    """
     # Get token
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -1006,75 +1073,12 @@ async def list_bond_additional_issuance_history(
     if _token.token_status == TokenStatus.PENDING:
         raise InvalidParameterError("this token is temporarily unavailable")
 
-    # Get history record
-    stmt = select(IDXIssueRedeem).where(
-        and_(
-            IDXIssueRedeem.event_type == IDXIssueRedeemEventType.ISSUE,
-            IDXIssueRedeem.token_address == token_address,
-        )
-    )
-    total = await db.scalar(
-        stmt.with_only_columns(func.count()).select_from(IDXIssueRedeem).order_by(None)
-    )
-    count = total
-
-    # Sort
-    match request_query.sort_item:
-        case IssueRedeemSortItem.LOCKED_ADDRESS:
-            sort_attr = IDXIssueRedeem.locked_address
-        case IssueRedeemSortItem.TARGET_ADDRESS:
-            sort_attr = IDXIssueRedeem.target_address
-        case IssueRedeemSortItem.AMOUNT:
-            sort_attr = IDXIssueRedeem.amount
-        case _:
-            sort_attr = IDXIssueRedeem.block_timestamp
-
-    if request_query.sort_order == 0:  # ASC
-        stmt = stmt.order_by(sort_attr)
-        if request_query.sort_item == IssueRedeemSortItem.BLOCK_TIMESTAMP:
-            stmt = stmt.order_by(IDXIssueRedeem.id)
-    else:  # DESC
-        stmt = stmt.order_by(desc(sort_attr))
-        if request_query.sort_item == IssueRedeemSortItem.BLOCK_TIMESTAMP:
-            stmt = stmt.order_by(desc(IDXIssueRedeem.id))
-    if request_query.sort_item != IssueRedeemSortItem.BLOCK_TIMESTAMP:
-        # NOTE: Set secondary sort for consistent results
-        stmt = stmt.order_by(desc(IDXIssueRedeem.block_timestamp))
-
-    # Pagination
-    if request_query.limit is not None:
-        stmt = stmt.limit(request_query.limit)
-    if request_query.offset is not None:
-        stmt = stmt.offset(request_query.offset)
-
-    _events: Sequence[IDXIssueRedeem] = (await db.scalars(stmt)).all()
-
-    history: list[dict[str, Any]] = []
-    for _event in _events:
-        if _event.block_timestamp is None:
-            continue
-        block_timestamp_utc = pytz.timezone("UTC").localize(_event.block_timestamp)
-        history.append(
-            {
-                "transaction_hash": _event.transaction_hash,
-                "token_address": token_address,
-                "locked_address": _event.locked_address,
-                "target_address": _event.target_address,
-                "amount": _event.amount,
-                "block_timestamp": block_timestamp_utc.astimezone(local_tz).isoformat(),
-            }
-        )
-
-    return json_response(
-        {
-            "result_set": {
-                "count": count,
-                "offset": request_query.offset,
-                "limit": request_query.limit,
-                "total": total,
-            },
-            "history": history,
-        }
+    return await query_issue_redeem_history(
+        db,
+        token_address,
+        _token.issuer_address,
+        IDXIssueRedeemEventType.ISSUE,
+        get_query,
     )
 
 
@@ -1084,11 +1088,10 @@ async def list_bond_additional_issuance_history(
     operation_id="IssueAdditionalBond",
     response_model=None,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
+        AuthorizationError,
+        404,
+        422,
         SendTransactionError,
     ),
 )
@@ -1101,7 +1104,19 @@ async def issue_additional_bond(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Issue additional bonds"""
+    """Issue an additional amount of an ibetStraightBond.
+
+    The request completes after the additional issuance succeeds.
+    The result may not appear in the issuance-history endpoint immediately.
+    Only an issuer-owned, non-pending token can be used.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): the transaction cannot be sent.
+    """
 
     # Validate Headers
     validate_headers(
@@ -1126,6 +1141,7 @@ async def issue_additional_bond(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -1168,7 +1184,14 @@ async def list_all_batch_additional_bond_issue(
     get_query: Annotated[ListAllAdditionalIssueUploadQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List all bond batch additional issues"""
+    """List additional-issuance batch uploads for a bond token.
+
+    Results can be filtered by issuer and processing state.
+    Results are ordered by upload creation time and paginated.
+
+    Errors:
+    - 422: a query parameter is invalid.
+    """
     # Get a list of uploads
     stmt = select(BatchIssueRedeemUpload).where(
         and_(
@@ -1244,7 +1267,7 @@ async def list_all_batch_additional_bond_issue(
     operation_id="IssueAdditionalBondsInBatch",
     response_model=BatchIssueRedeemUploadIdResponse,
     responses=get_routers_responses(
-        422, 401, 404, AuthorizationError, InvalidParameterError
+        InvalidParameterError, AuthorizationError, 404, 422
     ),
 )
 async def issue_additional_bonds_in_batch(
@@ -1256,7 +1279,20 @@ async def issue_additional_bonds_in_batch(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Issue additional bonds in batch"""
+    """Queue additional bond issuances for asynchronous batch processing.
+
+    The request accepts the batch and returns its batch identifier without waiting for the issuances to finish.
+    Poll the batch-status endpoint with the returned identifier to monitor progress and item results.
+    Only an authenticated issuer-owned, non-pending token can be queued.
+
+    The request list must contain at least one item.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the list is empty or the token is pending.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    """
 
     # Validate Headers
     validate_headers(
@@ -1281,6 +1317,7 @@ async def issue_additional_bonds_in_batch(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -1320,7 +1357,7 @@ async def issue_additional_bonds_in_batch(
 
     await db.commit()
 
-    return json_response({"batch_id": str(upload_id)})
+    return json_response({"batch_id": upload_id})
 
 
 # GET: /bond/tokens/{token_address}/additional_issue/batch/{batch_id}
@@ -1328,86 +1365,38 @@ async def issue_additional_bonds_in_batch(
     "/tokens/{token_address}/additional_issue/batch/{batch_id}",
     operation_id="RetrieveBatchAdditionalBondIssueStatus",
     response_model=GetBatchIssueRedeemResponse,
-    responses=get_routers_responses(422, 404),
+    responses=get_routers_responses(404, 422),
 )
 async def retrieve_batch_additional_bond_issue_status(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
     batch_id: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
+    get_query: Annotated[GetBatchIssueRedeemQuery, Query()],
 ):
-    """Retrieve detailed status of additional bond batch issuance"""
+    """Retrieve the batch status and paginated results of an additional-issuance batch.
 
-    # Validate Headers
+    Total is the number of batch items and count is the number matching the filters before pagination.
+    Use offset=0 and limit=0 to poll processed and the counts with an empty results array.
+
+    Errors:
+    - 404: no matching batch exists for the token, issuer, category, and batch ID.
+    - 422: a query or header parameter is invalid.
+    """
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
-
-    # Upload Existence Check
-    batch: Optional[BatchIssueRedeemUpload] = (
-        await db.scalars(
-            select(BatchIssueRedeemUpload)
-            .where(
-                and_(
-                    BatchIssueRedeemUpload.upload_id == batch_id,
-                    BatchIssueRedeemUpload.issuer_address == issuer_address,
-                    BatchIssueRedeemUpload.token_type == TokenType.IBET_STRAIGHT_BOND,
-                    BatchIssueRedeemUpload.token_address == token_address,
-                    BatchIssueRedeemUpload.category
-                    == BatchIssueRedeemProcessingCategory.ISSUE,
-                )
-            )
-            .limit(1)
-        )
-    ).first()
-    if batch is None:
+    detail = await query_batch_issue_redeem_detail(
+        db,
+        batch_id=batch_id,
+        issuer_address=issuer_address,
+        token_type=TokenType.IBET_STRAIGHT_BOND,
+        token_address=token_address,
+        category=BatchIssueRedeemProcessingCategory.ISSUE,
+        query=get_query,
+    )
+    if detail is None:
         raise HTTPException(status_code=404, detail="batch not found")
 
-    # Get Batch Records
-    record_list: Sequence[tuple[BatchIssueRedeem, IDXPersonalInfo | None]] = (
-        (
-            await db.execute(
-                select(BatchIssueRedeem, IDXPersonalInfo)
-                .outerjoin(
-                    IDXPersonalInfo,
-                    and_(
-                        BatchIssueRedeem.account_address
-                        == IDXPersonalInfo.account_address,
-                        IDXPersonalInfo.issuer_address == issuer_address,
-                    ),
-                )
-                .where(BatchIssueRedeem.upload_id == batch_id)
-            )
-        )
-        .tuples()
-        .all()
-    )
-
-    personal_info_default = {
-        "key_manager": None,
-        "name": None,
-        "postal_code": None,
-        "address": None,
-        "email": None,
-        "birth": None,
-        "is_corporate": None,
-        "tax_category": None,
-    }
-
-    return json_response(
-        {
-            "processed": batch.processed,
-            "results": [
-                {
-                    "account_address": record[0].account_address,
-                    "amount": record[0].amount,
-                    "status": record[0].status,
-                    "personal_information": (
-                        record[1].personal_info if record[1] else personal_info_default
-                    ),
-                }
-                for record in record_list
-            ],
-        }
-    )
+    return json_response(detail)
 
 
 # GET: /bond/tokens/{token_address}/redeem
@@ -1415,18 +1404,29 @@ async def retrieve_batch_additional_bond_issue_status(
     "/tokens/{token_address}/redeem",
     operation_id="ListBondRedemptionHistory",
     response_model=IssueRedeemHistoryResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_bond_redemption_history(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
-    get_query: Annotated[ListRedeemHistoryQuery, Query()],
+    get_query: Annotated[ListIssueRedeemHistoryQuery, Query()],
 ):
-    """List the history of bond redemptions"""
+    """List a bond token's redemption history.
+
+    Results include available target personal information and support filtering, sorting, and pagination.
+    A just-completed redemption may take time to appear.
+    Failed and pending tokens are not available for this request.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 404: the token is not present or failed.
+    - 422: a query parameter is invalid.
+    """
     # Get token
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -1442,75 +1442,12 @@ async def list_bond_redemption_history(
     if _token.token_status == TokenStatus.PENDING:
         raise InvalidParameterError("this token is temporarily unavailable")
 
-    # Get history record
-    stmt = select(IDXIssueRedeem).where(
-        and_(
-            IDXIssueRedeem.event_type == IDXIssueRedeemEventType.REDEEM,
-            IDXIssueRedeem.token_address == token_address,
-        )
-    )
-    total = await db.scalar(
-        stmt.with_only_columns(func.count()).select_from(IDXIssueRedeem).order_by(None)
-    )
-    count = total
-
-    # Sort
-    match get_query.sort_item:
-        case IssueRedeemSortItem.LOCKED_ADDRESS:
-            sort_attr = IDXIssueRedeem.locked_address
-        case IssueRedeemSortItem.TARGET_ADDRESS:
-            sort_attr = IDXIssueRedeem.target_address
-        case IssueRedeemSortItem.AMOUNT:
-            sort_attr = IDXIssueRedeem.amount
-        case _:
-            sort_attr = IDXIssueRedeem.block_timestamp
-
-    if get_query.sort_order == 0:  # ASC
-        stmt = stmt.order_by(sort_attr)
-        if get_query.sort_item == IssueRedeemSortItem.BLOCK_TIMESTAMP:
-            stmt = stmt.order_by(IDXIssueRedeem.id)
-    else:  # DESC
-        stmt = stmt.order_by(desc(sort_attr))
-        if get_query.sort_item == IssueRedeemSortItem.BLOCK_TIMESTAMP:
-            stmt = stmt.order_by(desc(IDXIssueRedeem.id))
-    if get_query.sort_item != IssueRedeemSortItem.BLOCK_TIMESTAMP:
-        # NOTE: Set secondary sort for consistent results
-        stmt = stmt.order_by(desc(IDXIssueRedeem.block_timestamp))
-
-    # Pagination
-    if get_query.limit is not None:
-        stmt = stmt.limit(get_query.limit)
-    if get_query.offset is not None:
-        stmt = stmt.offset(get_query.offset)
-
-    _events: Sequence[IDXIssueRedeem] = (await db.scalars(stmt)).all()
-
-    history: list[dict[str, Any]] = []
-    for _event in _events:
-        if _event.block_timestamp is None:
-            continue
-        block_timestamp_utc = pytz.timezone("UTC").localize(_event.block_timestamp)
-        history.append(
-            {
-                "transaction_hash": _event.transaction_hash,
-                "token_address": token_address,
-                "locked_address": _event.locked_address,
-                "target_address": _event.target_address,
-                "amount": _event.amount,
-                "block_timestamp": block_timestamp_utc.astimezone(local_tz).isoformat(),
-            }
-        )
-
-    return json_response(
-        {
-            "result_set": {
-                "count": count,
-                "offset": get_query.offset,
-                "limit": get_query.limit,
-                "total": total,
-            },
-            "history": history,
-        }
+    return await query_issue_redeem_history(
+        db,
+        token_address,
+        _token.issuer_address,
+        IDXIssueRedeemEventType.REDEEM,
+        get_query,
     )
 
 
@@ -1520,11 +1457,10 @@ async def list_bond_redemption_history(
     operation_id="RedeemBond",
     response_model=None,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
+        AuthorizationError,
+        404,
+        422,
         SendTransactionError,
     ),
 )
@@ -1537,7 +1473,19 @@ async def redeem_bond(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Redeem bond token"""
+    """Redeem an amount of an ibetStraightBond.
+
+    The request completes after the redemption succeeds.
+    The result may not appear in the redemption-history endpoint immediately.
+    Only an issuer-owned, non-pending token can be redeemed.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): the transaction cannot be sent.
+    """
 
     # Validate Headers
     validate_headers(
@@ -1562,6 +1510,7 @@ async def redeem_bond(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -1604,7 +1553,14 @@ async def list_all_batch_bond_redemption(
     get_query: Annotated[ListAllRedeemUploadQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List all batch bond redemptions"""
+    """List redemption batch uploads and their item results.
+
+    Results include current item states and can be filtered by issuer and processing state.
+    Results are ordered by upload creation time and paginated.
+
+    Errors:
+    - 422: a query parameter is invalid.
+    """
     # Get a list of uploads
     stmt = select(BatchIssueRedeemUpload).where(
         and_(
@@ -1652,7 +1608,10 @@ async def list_all_batch_bond_redemption(
     if issuer_address is None:
         _token: Token | None = (
             await db.scalars(
-                select(Token).where(Token.token_address == token_address).limit(1)
+                select(Token)
+                .options(defer(Token.abi))
+                .where(Token.token_address == token_address)
+                .limit(1)
             )
         ).first()
         if _token is not None:
@@ -1687,7 +1646,7 @@ async def list_all_batch_bond_redemption(
     for record in record_list:
         record_list_by_upload_id[record[0].upload_id].append(record)
 
-    personal_info_default = {
+    personal_info_default: dict[str, None] = {
         "key_manager": None,
         "name": None,
         "postal_code": None,
@@ -1743,7 +1702,7 @@ async def list_all_batch_bond_redemption(
     operation_id="RedeemBondsInBatch",
     response_model=BatchIssueRedeemUploadIdResponse,
     responses=get_routers_responses(
-        422, 401, 404, AuthorizationError, InvalidParameterError
+        InvalidParameterError, AuthorizationError, 404, 422
     ),
 )
 async def redeem_bonds_in_batch(
@@ -1755,7 +1714,20 @@ async def redeem_bonds_in_batch(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Redeem bonds in batch"""
+    """Queue bond redemptions for asynchronous batch processing.
+
+    The request accepts the batch and returns its batch identifier without waiting for the redemptions to finish.
+    Poll the batch-status endpoint with the returned identifier to monitor progress and item results.
+    Only an authenticated issuer-owned, non-pending token can be queued.
+
+    The request list must contain at least one item.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the list is empty or the token is pending.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    """
 
     # Validate Headers
     validate_headers(
@@ -1780,6 +1752,7 @@ async def redeem_bonds_in_batch(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -1819,7 +1792,7 @@ async def redeem_bonds_in_batch(
 
     await db.commit()
 
-    return json_response({"batch_id": str(upload_id)})
+    return json_response({"batch_id": upload_id})
 
 
 # GET: /bond/tokens/{token_address}/redeem/batch/{batch_id}
@@ -1827,86 +1800,38 @@ async def redeem_bonds_in_batch(
     "/tokens/{token_address}/redeem/batch/{batch_id}",
     operation_id="RetrieveBatchBondRedemptionStatus",
     response_model=GetBatchIssueRedeemResponse,
-    responses=get_routers_responses(422, 404),
+    responses=get_routers_responses(404, 422),
 )
 async def retrieve_batch_bond_redemption_status(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
     batch_id: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
+    get_query: Annotated[GetBatchIssueRedeemQuery, Query()],
 ):
-    """Retrieve detailed status of batch bond redemption"""
+    """Retrieve the batch status and paginated results of a redemption batch.
 
-    # Validate Headers
+    Total is the number of batch items and count is the number matching the filters before pagination.
+    Use offset=0 and limit=0 to poll processed and the counts with an empty results array.
+
+    Errors:
+    - 404: no matching batch exists for the token, issuer, category, and batch ID.
+    - 422: a query or header parameter is invalid.
+    """
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
-
-    # Upload Existence Check
-    batch: Optional[BatchIssueRedeemUpload] = (
-        await db.scalars(
-            select(BatchIssueRedeemUpload)
-            .where(
-                and_(
-                    BatchIssueRedeemUpload.upload_id == batch_id,
-                    BatchIssueRedeemUpload.issuer_address == issuer_address,
-                    BatchIssueRedeemUpload.token_type == TokenType.IBET_STRAIGHT_BOND,
-                    BatchIssueRedeemUpload.token_address == token_address,
-                    BatchIssueRedeemUpload.category
-                    == BatchIssueRedeemProcessingCategory.REDEEM,
-                )
-            )
-            .limit(1)
-        )
-    ).first()
-    if batch is None:
+    detail = await query_batch_issue_redeem_detail(
+        db,
+        batch_id=batch_id,
+        issuer_address=issuer_address,
+        token_type=TokenType.IBET_STRAIGHT_BOND,
+        token_address=token_address,
+        category=BatchIssueRedeemProcessingCategory.REDEEM,
+        query=get_query,
+    )
+    if detail is None:
         raise HTTPException(status_code=404, detail="batch not found")
 
-    # Get Batch Records
-    record_list: Sequence[tuple[BatchIssueRedeem, IDXPersonalInfo | None]] = (
-        (
-            await db.execute(
-                select(BatchIssueRedeem, IDXPersonalInfo)
-                .outerjoin(
-                    IDXPersonalInfo,
-                    and_(
-                        BatchIssueRedeem.account_address
-                        == IDXPersonalInfo.account_address,
-                        IDXPersonalInfo.issuer_address == issuer_address,
-                    ),
-                )
-                .where(BatchIssueRedeem.upload_id == batch_id)
-            )
-        )
-        .tuples()
-        .all()
-    )
-
-    personal_info_default = {
-        "key_manager": None,
-        "name": None,
-        "postal_code": None,
-        "address": None,
-        "email": None,
-        "birth": None,
-        "is_corporate": None,
-        "tax_category": None,
-    }
-
-    return json_response(
-        {
-            "processed": batch.processed,
-            "results": [
-                {
-                    "account_address": record[0].account_address,
-                    "amount": record[0].amount,
-                    "status": record[0].status,
-                    "personal_information": (
-                        record[1].personal_info if record[1] else personal_info_default
-                    ),
-                }
-                for record in record_list
-            ],
-        }
-    )
+    return json_response(detail)
 
 
 # GET: /bond/tokens/{token_address}/scheduled_events
@@ -1920,7 +1845,14 @@ async def list_all_scheduled_bond_token_update_events(
     token_address: Annotated[str, Path()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List all scheduled bond token update events"""
+    """List scheduled update events for a bond token.
+
+    Events can be filtered by issuer.
+    Soft-deleted events are included and identified in the response.
+
+    Errors:
+    - No endpoint-specific 4xx or 5xx errors are raised.
+    """
 
     if issuer_address is None:
         _token_events: Sequence[ScheduledEvents] = (
@@ -1982,12 +1914,11 @@ async def list_all_scheduled_bond_token_update_events(
     operation_id="ScheduleBondTokenUpdateEvent",
     response_model=ScheduledEventIdResponse,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
         OperationNotSupportedVersionError,
+        AuthorizationError,
+        404,
+        422,
     ),
 )
 async def schedule_bond_token_update_event(
@@ -1999,7 +1930,20 @@ async def schedule_bond_token_update_event(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Schedule a new bond token update event"""
+    """Schedule one bond-token update event for asynchronous execution.
+
+    The request accepts the event with `PROCESSING` status and returns its identifier.
+    Poll the scheduled-event retrieval endpoint to monitor its status.
+
+    Only the authenticated issuer's non-pending token can be scheduled, and update attributes must be supported by its version.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 400 `OperationNotSupportedVersionError` (code 6): an update attribute is unsupported by the token version.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    """
 
     # Validate Headers
     validate_headers(
@@ -2020,6 +1964,7 @@ async def schedule_bond_token_update_event(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -2087,12 +2032,11 @@ async def schedule_bond_token_update_event(
     operation_id="ScheduleBondTokenUpdateEventsInBatch",
     response_model=ScheduledEventIdListResponse,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
         OperationNotSupportedVersionError,
+        AuthorizationError,
+        404,
+        422,
     ),
 )
 async def schedule_bond_token_update_events_in_batch(
@@ -2104,7 +2048,21 @@ async def schedule_bond_token_update_events_in_batch(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Schedule bond token update events in batch"""
+    """Schedule multiple bond-token update events for asynchronous execution.
+
+    The request accepts all events with `PROCESSING` status after their version checks succeed.
+    The response returns the generated identifiers in request order.
+    Poll the scheduled-event retrieval endpoint for each identifier to monitor progress.
+
+    Only the authenticated issuer's non-pending token can be scheduled.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 400 `OperationNotSupportedVersionError` (code 6): an update attribute is unsupported by the token version.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    """
 
     # Validate Headers
     validate_headers(
@@ -2125,6 +2083,7 @@ async def schedule_bond_token_update_events_in_batch(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -2205,7 +2164,13 @@ async def retrieve_scheduled_bond_token_update_event(
     scheduled_event_id: Annotated[str, Path()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """Retrieve a scheduled bond token update event"""
+    """Retrieve one scheduled bond-token update event.
+
+    The event can be scoped by the optional issuer header.
+
+    Errors:
+    - 404: no event matches the token, issuer, and event identifier.
+    """
 
     if issuer_address is None:
         _token_event: ScheduledEvents | None = (
@@ -2266,7 +2231,7 @@ async def retrieve_scheduled_bond_token_update_event(
     "/tokens/{token_address}/scheduled_events/{scheduled_event_id}",
     operation_id="DeleteScheduledBondTokenUpdateEvent",
     response_model=ScheduledEventResponse,
-    responses=get_routers_responses(422, 401, 404, AuthorizationError),
+    responses=get_routers_responses(AuthorizationError, 404, 422),
 )
 async def delete_scheduled_bond_token_update_event(
     db: DBAsyncSession,
@@ -2278,7 +2243,17 @@ async def delete_scheduled_bond_token_update_event(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Delete a scheduled bond token update event"""
+    """Delete or soft-delete a scheduled bond-token update event.
+
+    The authenticated issuer's matching event is deleted by default.
+    When `soft_delete=true`, the event remains visible with `is_soft_deleted=true`.
+    The response contains the event's state before deletion, with the requested deletion state reflected.
+
+    Errors:
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: no event matches the token, issuer, and event identifier.
+    - 422: the query, request, or a header is invalid.
+    """
 
     # Validate Headers
     validate_headers(
@@ -2346,7 +2321,7 @@ async def delete_scheduled_bond_token_update_event(
     "/tokens/{token_address}/holders",
     operation_id="ListAllBondTokenHolders",
     response_model=HoldersResponse,
-    responses=get_routers_responses(422, InvalidParameterError, 404),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_all_bond_token_holders(
     db: DBAsyncSession,
@@ -2354,7 +2329,19 @@ async def list_all_bond_token_holders(
     get_query: Annotated[ListAllHoldersQuery, Query()],
     issuer_address: Annotated[str, Header()],
 ):
-    """List all bond token holders"""
+    """List holder positions and information for a bond token.
+
+    The endpoint combines balances, locked value, personal information, and holder-specific extra information.
+    It supports filtering, deterministic sorting, and pagination over issuer-owned token holders.
+    Former zero-balance holders are excluded unless explicitly requested.
+
+    The issuer and token must exist, and the token must not be pending.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the issuer does not exist or the token is pending.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the query or `issuer-address` header is invalid.
+    """
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
 
@@ -2371,6 +2358,7 @@ async def list_all_bond_token_holders(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -2389,6 +2377,13 @@ async def list_all_bond_token_holders(
 
     # Base query
     locked_value = func.sum(IDXLockedPosition.value)
+    total_balance = (
+        coalesce(IDXPosition.balance, 0)
+        + coalesce(IDXPosition.pending_transfer, 0)
+        + coalesce(locked_value, 0)
+        + coalesce(IDXPosition.exchange_balance, 0)
+        + coalesce(IDXPosition.exchange_commitment, 0)
+    )
     stmt = (
         select(
             IDXPosition,
@@ -2517,6 +2512,18 @@ async def list_all_bond_token_holders(
                     <= get_query.balance_and_pending_transfer
                 )
 
+    if (
+        get_query.total_balance is not None
+        and get_query.total_balance_operator is not None
+    ):
+        match get_query.total_balance_operator:
+            case ValueOperator.EQUAL:
+                stmt = stmt.having(total_balance == get_query.total_balance)
+            case ValueOperator.GTE:
+                stmt = stmt.having(total_balance >= get_query.total_balance)
+            case ValueOperator.LTE:
+                stmt = stmt.having(total_balance <= get_query.total_balance)
+
     if get_query.account_address is not None:
         stmt = stmt.where(
             IDXPosition.account_address.like("%" + get_query.account_address + "%")
@@ -2547,6 +2554,8 @@ async def list_all_bond_token_holders(
         sort_attr = IDXPersonalInfo._personal_info["name"].as_string()  # type: ignore
     elif get_query.sort_item == ListAllHoldersSortItem.key_manager:
         sort_attr = IDXPersonalInfo._personal_info["key_manager"].as_string()  # type: ignore
+    elif get_query.sort_item == ListAllHoldersSortItem.total_balance:
+        sort_attr = total_balance
     elif get_query.sort_item == ListAllHoldersSortItem.locked:
         sort_attr = locked_value
     elif get_query.sort_item == ListAllHoldersSortItem.balance_and_pending_transfer:
@@ -2579,7 +2588,7 @@ async def list_all_bond_token_holders(
         ]
     ] = (await db.execute(stmt)).tuples().all()
 
-    personal_info_default = {
+    personal_info_default: dict[str, None] = {
         "key_manager": None,
         "name": None,
         "postal_code": None,
@@ -2623,11 +2632,18 @@ async def list_all_bond_token_holders(
                 "holder_extra_info": _holder_extra_info.extra_info()
                 if _holder_extra_info is not None
                 else TokenHolderExtraInfo.default_extra_info,
-                "balance": _position.balance,
-                "exchange_balance": _position.exchange_balance,
-                "exchange_commitment": _position.exchange_commitment,
-                "pending_transfer": _position.pending_transfer,
+                "balance": _position.balance or 0,
+                "exchange_balance": _position.exchange_balance or 0,
+                "exchange_commitment": _position.exchange_commitment or 0,
+                "pending_transfer": _position.pending_transfer or 0,
                 "locked": _locked if _locked is not None else 0,
+                "total_balance": (
+                    (_position.balance or 0)
+                    + (_position.pending_transfer or 0)
+                    + (_locked if _locked is not None else 0)
+                    + (_position.exchange_balance or 0)
+                    + (_position.exchange_commitment or 0)
+                ),
                 "modified": modified,
             }
         )
@@ -2650,14 +2666,23 @@ async def list_all_bond_token_holders(
     "/tokens/{token_address}/holders/count",
     operation_id="CountBondTokenHolders",
     response_model=HolderCountResponse,
-    responses=get_routers_responses(422, InvalidParameterError, 404),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def count_bond_token_holders(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
 ):
-    """Count the number of bond token holders"""
+    """Count current nonzero holders of an issuer-owned bond token.
+
+    The count includes accounts with balance, exchange balance or commitment, pending transfer, or locked value.
+    The issuer and token must exist, and the token must not be pending.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the issuer does not exist or the token is pending.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -2675,6 +2700,7 @@ async def count_bond_token_holders(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -2734,7 +2760,7 @@ async def count_bond_token_holders(
     "/tokens/{token_address}/holders/{account_address}",
     operation_id="RetrieveBondTokenHolder",
     response_model=HolderResponse,
-    responses=get_routers_responses(422, InvalidParameterError, 404),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def retrieve_bond_token_holder(
     db: DBAsyncSession,
@@ -2742,7 +2768,19 @@ async def retrieve_bond_token_holder(
     account_address: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
 ):
-    """Retrieve bond token holder"""
+    """Retrieve one account's bond-token holder state.
+
+    The response combines position balances, locked value, latest issuer personal information, and token-holder extra information.
+    If no position exists, numeric balances are returned as zero and `modified` is null.
+    The holder is not required to have a current balance.
+
+    The issuer and token must exist, and the token must not be pending.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the issuer does not exist or the token is pending.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -2760,6 +2798,7 @@ async def retrieve_bond_token_holder(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -2840,7 +2879,7 @@ async def retrieve_bond_token_holder(
             )
 
     # Get personal information
-    personal_info_default = {
+    personal_info_default: dict[str, None] = {
         "key_manager": None,
         "name": None,
         "postal_code": None,
@@ -2889,11 +2928,18 @@ async def retrieve_bond_token_holder(
         "account_address": account_address,
         "personal_information": _personal_info,
         "holder_extra_info": holder_extra_info,
-        "balance": balance,
-        "exchange_balance": exchange_balance,
-        "exchange_commitment": exchange_commitment,
-        "pending_transfer": pending_transfer,
+        "balance": balance or 0,
+        "exchange_balance": exchange_balance or 0,
+        "exchange_commitment": exchange_commitment or 0,
+        "pending_transfer": pending_transfer or 0,
         "locked": locked,
+        "total_balance": (
+            (balance or 0)
+            + (pending_transfer or 0)
+            + locked
+            + (exchange_balance or 0)
+            + (exchange_commitment or 0)
+        ),
         "modified": modified,
     }
 
@@ -2906,10 +2952,10 @@ async def retrieve_bond_token_holder(
     operation_id="RegisterBondTokenHolderExtraInfo",
     response_model=None,
     responses=get_routers_responses(
-        422,
-        404,
-        AuthorizationError,
         InvalidParameterError,
+        AuthorizationError,
+        404,
+        422,
     ),
 )
 async def register_bond_token_holder_extra_info(
@@ -2922,6 +2968,20 @@ async def register_bond_token_holder_extra_info(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
+    """Create or replace issuer-managed extra information for a bond holder.
+
+    The request creates or replaces the holder's metadata for the token.
+    The account does not need to hold a current position.
+
+    The request must authenticate and target a non-pending token owned by the issuer.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    """
+
     # Validate Headers
     validate_headers(
         issuer_address=(issuer_address, address_is_valid_address),
@@ -2941,6 +3001,7 @@ async def register_bond_token_holder_extra_info(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -2980,13 +3041,12 @@ async def register_bond_token_holder_extra_info(
     operation_id="RegisterBondTokenHolderPersonalInfo",
     response_model=None,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
-        SendTransactionError,
         PersonalInfoExceedsSizeLimit,
+        AuthorizationError,
+        404,
+        422,
+        SendTransactionError,
     ),
 )
 async def register_bond_token_holder_personal_info(
@@ -2998,7 +3058,21 @@ async def register_bond_token_holder_personal_info(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Register personal information of bond token holders"""
+    """Register a holder's personal information for an issuer-owned bond.
+
+    The request completes after the requested registration succeeds.
+    Only an authenticated issuer-owned, non-pending token can be used.
+
+    Personal information sent to the contract must fit within the configured size limit.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 400 `PersonalInfoExceedsSizeLimit` (code 11): on-chain personal information exceeds the configured limit.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): the personal-information transaction cannot be sent.
+    """
 
     # Validate Headers
     validate_headers(
@@ -3019,6 +3093,7 @@ async def register_bond_token_holder_personal_info(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -3095,7 +3170,7 @@ async def register_bond_token_holder_personal_info(
     "/tokens/{token_address}/personal_info/batch",
     operation_id="ListAllBondTokenBatchPersonalInfoRegistration",
     response_model=ListBatchRegisterPersonalInfoUploadResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_all_bond_token_batch_personal_info_registration(
     db: DBAsyncSession,
@@ -3103,11 +3178,21 @@ async def list_all_bond_token_batch_personal_info_registration(
     issuer_address: Annotated[str, Header()],
     get_query: Annotated[ListAllPersonalInfoBatchRegistrationUploadQuery, Query()],
 ):
-    """List all personal information batch registration"""
+    """List personal-information batch uploads for an issuer-owned bond.
+
+    The endpoint filters uploads by processing status and supports creation-time sorting and pagination.
+    Results show the current processing status for the matching issuer and token.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: a query or header parameter is invalid.
+    """
     # Verify that the token is issued by the issuer_address
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -3192,12 +3277,11 @@ async def list_all_bond_token_batch_personal_info_registration(
     operation_id="InitiateBondTokenBatchPersonalInfoRegistration",
     response_model=BatchRegisterPersonalInfoUploadResponse,
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
         InvalidParameterError,
         BatchPersonalInfoRegistrationValidationError,
+        AuthorizationError,
+        404,
+        422,
     ),
 )
 async def initiate_bond_token_batch_personal_info_registration(
@@ -3209,7 +3293,21 @@ async def initiate_bond_token_batch_personal_info_registration(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Initiate bond token batch personal information registration"""
+    """Queue holder personal information for asynchronous batch registration.
+
+    The request accepts the batch after validating all entries and returns its batch identifier.
+    Poll the batch-status endpoint with the returned identifier to monitor progress and item results.
+    Only an authenticated issuer-owned, non-pending token can be queued.
+
+    The list must be nonempty, and on-chain item JSON must fit within the configured message limit.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the list is empty or the token is pending.
+    - 400 `BatchPersonalInfoRegistrationValidationError` (code 12): an on-chain item exceeds the personal-information limit.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token is not present, failed, or not owned by the issuer.
+    - 422: the request or a header is invalid.
+    """
 
     # Validate Headers
     validate_headers(
@@ -3230,6 +3328,7 @@ async def initiate_bond_token_batch_personal_info_registration(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -3310,7 +3409,7 @@ async def initiate_bond_token_batch_personal_info_registration(
     "/tokens/{token_address}/personal_info/batch/{batch_id}",
     operation_id="RetrieveBondTokenPersonalInfoBatchRegistrationStatus",
     response_model=GetBatchRegisterPersonalInfoResponse,
-    responses=get_routers_responses(422, 401, 404),
+    responses=get_routers_responses(404, 422),
 )
 async def retrieve_bond_token_personal_info_batch_registration_status(
     db: DBAsyncSession,
@@ -3318,7 +3417,17 @@ async def retrieve_bond_token_personal_info_batch_registration_status(
     batch_id: Annotated[str, Path()],
     issuer_address: Annotated[str, Header()],
 ):
-    """Retrieve the status of bond token personal information batch registration"""
+    """Retrieve one personal-information registration batch and its item results.
+
+    The endpoint returns the current aggregate status and each record's submitted personal-information fields.
+    Poll this endpoint until the batch is marked as processed.
+
+    The batch identifier must belong to the supplied issuer.
+
+    Errors:
+    - 404: no matching batch exists for the issuer.
+    - 422: a path parameter or the `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -3386,7 +3495,13 @@ async def list_bond_token_lock_unlock_events(
     request_query: Annotated[ListAllTokenLockEventsQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List all lock/unlock bond token events"""
+    """List lock and unlock events for a bond token.
+
+    The endpoint combines lock and unlock records, supports event and address filters, deterministic sorting, and pagination.
+
+    Errors:
+    - 422: a query parameter or optional `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -3407,7 +3522,8 @@ async def list_bond_token_lock_unlock_events(
             IDXLock.value.label("value"),
             IDXLock.data.label("data"),
             IDXLock.block_timestamp.label("block_timestamp"),
-            Token,
+            Token.issuer_address.label("issuer_address"),
+            Token.type.label("token_type"),
         )
         .join(Token, IDXLock.token_address == Token.token_address)
         .where(
@@ -3438,7 +3554,8 @@ async def list_bond_token_lock_unlock_events(
             IDXUnlock.value.label("value"),
             IDXUnlock.data.label("data"),
             IDXUnlock.block_timestamp.label("block_timestamp"),
-            Token,
+            Token.issuer_address.label("issuer_address"),
+            Token.type.label("token_type"),
         )
         .join(Token, IDXUnlock.token_address == Token.token_address)
         .where(
@@ -3539,28 +3656,11 @@ async def list_bond_token_lock_unlock_events(
     if request_query.limit is not None:
         stmt = stmt.limit(request_query.limit)
 
-    entries = [
-        all_lock_event_alias.c.category,
-        all_lock_event_alias.c.is_forced,
-        all_lock_event_alias.c.transaction_hash,
-        all_lock_event_alias.c.msg_sender,
-        all_lock_event_alias.c.token_address,
-        all_lock_event_alias.c.lock_address,
-        all_lock_event_alias.c.account_address,
-        all_lock_event_alias.c.recipient_address,
-        all_lock_event_alias.c.value,
-        all_lock_event_alias.c.data,
-        all_lock_event_alias.c.block_timestamp,
-        Token,
-    ]
-    lock_events = (
-        (await db.execute(select(*entries).from_statement(stmt))).tuples().all()
-    )
+    lock_events = (await db.execute(stmt)).tuples().all()
 
     resp_data: list[dict[str, Any]] = []
     for lock_event in lock_events:
-        token: Token = lock_event.Token
-        bond_contract = await IbetStraightBondContract(token.token_address).get()
+        bond_contract = await IbetStraightBondContract(lock_event.token_address).get()
         block_timestamp_utc = pytz.timezone("UTC").localize(lock_event.block_timestamp)
         resp_data.append(
             {
@@ -3568,9 +3668,9 @@ async def list_bond_token_lock_unlock_events(
                 "is_forced": lock_event.is_forced,
                 "transaction_hash": lock_event.transaction_hash,
                 "msg_sender": lock_event.msg_sender,
-                "issuer_address": token.issuer_address,
-                "token_address": token.token_address,
-                "token_type": token.type,
+                "issuer_address": lock_event.issuer_address,
+                "token_address": lock_event.token_address,
+                "token_type": lock_event.token_type,
                 "token_name": bond_contract.name,
                 "lock_address": lock_event.lock_address,
                 "account_address": lock_event.account_address,
@@ -3599,10 +3699,9 @@ async def list_bond_token_lock_unlock_events(
     operation_id="TransferBondTokenOwnership",
     response_model=None,
     responses=get_routers_responses(
-        422,
-        401,
-        AuthorizationError,
         InvalidParameterError,
+        AuthorizationError,
+        422,
         SendTransactionError,
     ),
 )
@@ -3614,7 +3713,18 @@ async def transfer_bond_token_ownership(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Transfer bond token ownership"""
+    """Force-transfer bond-token ownership.
+
+    The request completes after the forced transfer succeeds.
+    The result may not appear in the transfer-history endpoint immediately.
+    Only an issuer-owned, non-pending token can be transferred.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is absent, failed, not issuer-owned, or pending.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): the transaction cannot be sent.
+    """
 
     # Validate Headers
     validate_headers(
@@ -3639,6 +3749,7 @@ async def transfer_bond_token_ownership(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -3672,18 +3783,28 @@ async def transfer_bond_token_ownership(
     "/transfers/{token_address}",
     operation_id="ListBondTokenTransferHistory",
     response_model=TransferHistoryResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_bond_token_transfer_history(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
     query: Annotated[ListTransferHistoryQuery, Query()],
 ):
-    """List bond token transfer history"""
+    """List a bond token's transfer history.
+
+    The endpoint supports address, time, amount, source-event, and event-data filters with sorting and pagination.
+    Available personal information for the sender and recipient is included.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 404: the token is not present or failed.
+    - 422: a query parameter is invalid.
+    """
     # Check if the token has been issued
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -3708,18 +3829,17 @@ async def list_bond_token_transfer_history(
             Nullable(from_address_personal_info),
             Nullable(to_address_personal_info),
         )
-        .join(Token, IDXTransfer.token_address == Token.token_address)
         .outerjoin(
             from_address_personal_info,
             and_(
-                Token.issuer_address == from_address_personal_info.issuer_address,
+                from_address_personal_info.issuer_address == _token.issuer_address,
                 IDXTransfer.from_address == from_address_personal_info.account_address,
             ),
         )
         .outerjoin(
             to_address_personal_info,
             and_(
-                Token.issuer_address == to_address_personal_info.issuer_address,
+                to_address_personal_info.issuer_address == _token.issuer_address,
                 IDXTransfer.to_address == to_address_personal_info.account_address,
             ),
         )
@@ -3868,7 +3988,14 @@ async def list_all_bond_token_transfer_approval_history(
     get_query: Annotated[ListTransferApprovalHistoryQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List all bond token transfer approval history"""
+    """List aggregate transfer-approval counts by issuer and bond token.
+
+    The response includes unapproved, escrow-finished, transferred, and canceled counts.
+    It supports optional issuer filtering and pagination.
+
+    Errors:
+    - 422: a query parameter or optional `issuer-address` header is invalid.
+    """
     # Create a subquery for 'status' added IDXTransferApproval
     subquery = aliased(
         IDXTransferApproval,
@@ -4009,18 +4136,28 @@ async def list_all_bond_token_transfer_approval_history(
     "/transfer_approvals/{token_address}",
     operation_id="ListSpecificBondTokenTransferApprovalHistory",
     response_model=TransferApprovalHistoryResponse,
-    responses=get_routers_responses(422, 404, InvalidParameterError),
+    responses=get_routers_responses(InvalidParameterError, 404, 422),
 )
 async def list_specific_bond_token_transfer_approval_history(
     db: DBAsyncSession,
     token_address: Annotated[str, Path()],
     get_query: Annotated[ListSpecificTokenTransferApprovalHistoryQuery, Query()],
 ):
-    """List specific bond token transfer approval history"""
+    """List transfer-approval applications and their derived status for one bond.
+
+    The response includes application state, operation history, and available personal information.
+    It supports detailed filtering, deterministic sorting, and pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 404: the token is not present or failed.
+    - 422: a query parameter is invalid.
+    """
     # Get token
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -4137,6 +4274,53 @@ async def list_specific_bond_token_transfer_approval_history(
     )
 
     # Search Filter
+    # - Datetimes are stored as naive UTC. Interpret inputs in config.TZ.
+    for field, value, is_lower_bound in (
+        (subquery.application_datetime, get_query.application_datetime_from, True),
+        (subquery.application_datetime, get_query.application_datetime_to, False),
+        (subquery.approval_datetime, get_query.approval_datetime_from, True),
+        (subquery.approval_datetime, get_query.approval_datetime_to, False),
+    ):
+        if value is not None:
+            utc_value = local_tz.localize(value).astimezone(UTC).replace(tzinfo=None)
+            stmt = stmt.where(
+                field >= utc_value if is_lower_bound else field <= utc_value
+            )
+
+    for name, snapshot, latest in (
+        (
+            get_query.from_address_name,
+            TransferApprovalHistory.from_address_personal_info,
+            from_address_personal_info._personal_info,  # type: ignore[reportPrivateUsage]
+        ),
+        (
+            get_query.to_address_name,
+            TransferApprovalHistory.to_address_personal_info,
+            to_address_personal_info._personal_info,  # type: ignore[reportPrivateUsage]
+        ),
+    ):
+        if name:
+            # JSON null and SQL NULL both deserialize to None. Only fall back
+            # when the entire snapshot is absent, not when its name is missing.
+            response_name = case(
+                (
+                    or_(snapshot.is_(None), cast(snapshot, String) == "null"),
+                    latest["name"].as_string(),
+                ),
+                else_=snapshot["name"].as_string(),
+            )
+            stmt = stmt.where(response_name.like("%" + name + "%"))
+
+    if get_query.amount is not None and get_query.amount_operator is not None:
+        match get_query.amount_operator:
+            case ValueOperator.EQUAL:
+                stmt = stmt.where(subquery.amount == get_query.amount)
+            case ValueOperator.GTE:
+                stmt = stmt.where(subquery.amount >= get_query.amount)
+            case ValueOperator.LTE:
+                stmt = stmt.where(subquery.amount <= get_query.amount)
+    if get_query.ids is not None:
+        stmt = stmt.where(subquery.id.in_(get_query.ids))
     if get_query.from_address is not None:
         stmt = stmt.where(subquery.from_address == get_query.from_address)
     if get_query.to_address is not None:
@@ -4174,7 +4358,7 @@ async def list_specific_bond_token_transfer_approval_history(
     if get_query.sort_order == 0:  # ASC
         stmt = stmt.order_by(sort_attr)
     else:  # DESC
-        stmt = stmt.order_by(desc(sort_attr))
+        stmt = stmt.order_by(sort_attr.desc())
     if get_query.sort_item != IDXTransferApprovalsSortItem.ID:
         # NOTE: Set secondary sort for consistent results
         stmt = stmt.order_by(desc(subquery.id))
@@ -4329,13 +4513,13 @@ async def list_specific_bond_token_transfer_approval_history(
     "/transfer_approvals/{token_address}/{id}",
     operation_id="UpdateBondTokenTransferApprovalStatus",
     responses=get_routers_responses(
-        422,
-        401,
-        404,
-        AuthorizationError,
+        ContractRevertError,
         InvalidParameterError,
-        SendTransactionError,
         OperationNotAllowedStateError,
+        AuthorizationError,
+        404,
+        422,
+        SendTransactionError,
     ),
 )
 async def update_bond_token_transfer_approval_status(
@@ -4348,7 +4532,23 @@ async def update_bond_token_transfer_approval_status(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Update bond token transfer approval status"""
+    """Approve or cancel a bond transfer-approval application.
+
+    The request completes after the requested approval or cancellation succeeds.
+    A successful operation makes the application and both counterparties' personal information available in transfer-approval history.
+
+    The application must be actionable, and both counterparties must have issuer personal information registered.
+    Escrow-backed approvals require completed escrow; escrow-backed applications cannot be canceled.
+
+    Errors:
+    - 400 `ContractRevertError` (code varies): the approval or cancellation contract call reverts.
+    - 400 `InvalidParameterError` (code 1): the token is pending, the application state is invalid, the operation is duplicated, or cancellation is unavailable.
+    - 400 `OperationNotAllowedStateError` (code 101): personal information is missing for either counterparty.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 404: the token or transfer-approval application is not present.
+    - 422: the request or a header is invalid.
+    - 503 `SendTransactionError` (code 2): a transaction cannot be sent.
+    """
 
     # Validate Headers
     validate_headers(
@@ -4373,6 +4573,7 @@ async def update_bond_token_transfer_approval_status(
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -4562,9 +4763,9 @@ async def update_bond_token_transfer_approval_status(
     operation_id="RetrieveBondTokenTransferApprovalStatus",
     response_model=TransferApprovalTokenDetailResponse,
     responses=get_routers_responses(
-        422,
-        404,
         InvalidParameterError,
+        404,
+        422,
     ),
 )
 async def retrieve_bond_token_transfer_approval_status(
@@ -4572,11 +4773,21 @@ async def retrieve_bond_token_transfer_approval_status(
     token_address: Annotated[str, Path()],
     id: Annotated[int, Path()],
 ):
-    """Retrieve bond token transfer approval status"""
+    """Retrieve one bond transfer-approval application's current derived state.
+
+    The response reports whether the application is pending, escrow-finished, approved, or canceled.
+    Available personal information from an operation or the issuer's current records is included.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 1): the token is pending.
+    - 404: the token or transfer-approval application is not present.
+    - 422: a path parameter is invalid.
+    """
     # Get token
     _token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -4789,13 +5000,11 @@ async def retrieve_bond_token_transfer_approval_status(
     operation_id="BulkTransferBondTokenOwnership",
     response_model=BulkTransferUploadIdResponse,
     responses=get_routers_responses(
-        401,
-        422,
-        AuthorizationError,
-        InvalidParameterError,
-        MultipleTokenTransferNotAllowedError,
         TokenNotExistError,
         NonTransferableTokenError,
+        MultipleTokenTransferNotAllowedError,
+        AuthorizationError,
+        422,
     ),
 )
 async def bulk_transfer_bond_token_ownership(
@@ -4806,9 +5015,19 @@ async def bulk_transfer_bond_token_ownership(
     eoa_password: Annotated[Optional[str], Header()] = None,
     auth_token: Annotated[Optional[str], Header()] = None,
 ):
-    """Bulk transfer bond token ownership
+    """Queue multiple forced transfers of one bond token for asynchronous processing.
 
-    - All `token_address` must be the same.
+    The request accepts the transfers and returns an upload identifier without waiting for them to finish.
+    Poll the bulk-transfer upload and record endpoints with the returned identifier to monitor progress and outcomes.
+
+    Every item must name the same issuer-owned bond token, which must exist and not be pending.
+
+    Errors:
+    - 400 `TokenNotExistError` (code 7): the token is absent, failed, or not issuer-owned.
+    - 400 `NonTransferableTokenError` (code 8): the token is pending.
+    - 400 `MultipleTokenTransferNotAllowedError` (code 9): the request contains multiple token addresses.
+    - 401 `AuthorizationError` (code 1): authentication fails.
+    - 422: the request or a header is invalid.
     """
     # Validate Headers
     validate_headers(
@@ -4840,6 +5059,7 @@ async def bulk_transfer_bond_token_ownership(
     _issued_token: Token | None = (
         await db.scalars(
             select(Token)
+            .options(defer(Token.abi))
             .where(
                 and_(
                     Token.type == TokenType.IBET_STRAIGHT_BOND,
@@ -4885,7 +5105,7 @@ async def bulk_transfer_bond_token_ownership(
 
     await db.commit()
 
-    return json_response({"upload_id": str(upload_id)})
+    return json_response({"upload_id": upload_id})
 
 
 # GET: /bond/bulk_transfer
@@ -4900,7 +5120,14 @@ async def list_bond_token_bulk_transfers(
     get_query: Annotated[ListBulkTransferUploadQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """List bond token bulk transfers"""
+    """List bond-token bulk-transfer uploads.
+
+    Results can be filtered by issuer and token address.
+    Results are paginated, with an identifier-ordered view when no issuer filter is supplied.
+
+    Errors:
+    - 422: a query parameter or optional `issuer-address` header is invalid.
+    """
 
     # Validate Headers
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
@@ -4980,7 +5207,7 @@ async def list_bond_token_bulk_transfers(
     "/bulk_transfer/{upload_id}",
     operation_id="RetrieveBondTokenBulkTransfer",
     response_model=BulkTransferUploadRecordResponse,
-    responses=get_routers_responses(422, 404),
+    responses=get_routers_responses(404, 422),
 )
 async def retrieve_bond_token_bulk_transfer(
     db: DBAsyncSession,
@@ -4988,132 +5215,31 @@ async def retrieve_bond_token_bulk_transfer(
     get_query: Annotated[ListBulkTransferQuery, Query()],
     issuer_address: Annotated[Optional[str], Header()] = None,
 ):
-    """Retrieve bond token bulk transfer upload records"""
+    """Retrieve bond bulk-transfer records with optional filters, sorting, and pagination.
 
-    # Validate Headers
+    The result set total is the number of records for the upload and issuer scope.
+    Count is the number of matching records before pagination.
+    A valid query can return an empty page.
+
+    Errors:
+    - 404: no bulk-transfer records exist for the upload and issuer scope.
+    - 422: a query or header parameter is invalid.
+    """
     validate_headers(issuer_address=(issuer_address, address_is_valid_address))
-
-    # Select statement
-    from_address_personal_info = aliased(IDXPersonalInfo)
-    to_address_personal_info = aliased(IDXPersonalInfo)
-    if issuer_address is None:
-        stmt = (
-            select(BulkTransfer, from_address_personal_info, to_address_personal_info)
-            .where(
-                and_(
-                    BulkTransfer.upload_id == upload_id,
-                    BulkTransfer.token_type == TokenType.IBET_STRAIGHT_BOND,
-                )
-            )
-            .outerjoin(
-                from_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == from_address_personal_info.issuer_address,
-                    BulkTransfer.from_address
-                    == from_address_personal_info.account_address,
-                ),
-            )
-            .outerjoin(
-                to_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == to_address_personal_info.issuer_address,
-                    BulkTransfer.to_address == to_address_personal_info.account_address,
-                ),
-            )
-            .order_by(BulkTransfer.issuer_address)
-        )
-    else:
-        stmt = (
-            select(
-                BulkTransfer,
-                Nullable(from_address_personal_info),
-                Nullable(to_address_personal_info),
-            )
-            .where(
-                and_(
-                    BulkTransfer.issuer_address == issuer_address,
-                    BulkTransfer.upload_id == upload_id,
-                    BulkTransfer.token_type == TokenType.IBET_STRAIGHT_BOND,
-                )
-            )
-            .outerjoin(
-                from_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == from_address_personal_info.issuer_address,
-                    BulkTransfer.from_address
-                    == from_address_personal_info.account_address,
-                ),
-            )
-            .outerjoin(
-                to_address_personal_info,
-                and_(
-                    BulkTransfer.issuer_address
-                    == to_address_personal_info.issuer_address,
-                    BulkTransfer.to_address == to_address_personal_info.account_address,
-                ),
-            )
-        )
-
-    total = await db.scalar(
-        stmt.with_only_columns(func.count()).select_from(BulkTransfer).order_by(None)
+    page = await query_bulk_transfer_records(
+        db, upload_id, TokenType.IBET_STRAIGHT_BOND, get_query, issuer_address
     )
-    count = total
-
-    # Pagination
-    if get_query.limit is not None:
-        stmt = stmt.limit(get_query.limit)
-    if get_query.offset is not None:
-        stmt = stmt.offset(get_query.offset)
-
-    # Get bulk transfer upload list
-    _bulk_transfers: Sequence[
-        tuple[BulkTransfer, IDXPersonalInfo | None, IDXPersonalInfo | None]
-    ] = (await db.execute(stmt)).tuples().all()
-    bulk_transfers: list[dict[str, Any]] = []
-    for (
-        _bulk_transfer,
-        _from_address_personal_info,
-        _to_address_personal_info,
-    ) in _bulk_transfers:
-        bulk_transfers.append(
-            {
-                "issuer_address": _bulk_transfer.issuer_address,
-                "token_type": _bulk_transfer.token_type,
-                "upload_id": _bulk_transfer.upload_id,
-                "token_address": _bulk_transfer.token_address,
-                "from_address": _bulk_transfer.from_address,
-                "from_address_personal_information": (
-                    _from_address_personal_info.personal_info
-                    if _from_address_personal_info is not None
-                    else None
-                ),
-                "to_address": _bulk_transfer.to_address,
-                "to_address_personal_information": (
-                    _to_address_personal_info.personal_info
-                    if _to_address_personal_info is not None
-                    else None
-                ),
-                "amount": _bulk_transfer.amount,
-                "status": _bulk_transfer.status,
-                "transaction_error_code": _bulk_transfer.transaction_error_code,
-                "transaction_error_message": _bulk_transfer.transaction_error_message,
-            }
-        )
-
-    if len(bulk_transfers) < 1:
+    if page.total == 0:
         raise HTTPException(status_code=404, detail="bulk transfer not found")
 
     return json_response(
         {
             "result_set": {
-                "count": count,
+                "count": page.count,
                 "offset": get_query.offset,
                 "limit": get_query.limit,
-                "total": total,
+                "total": page.total,
             },
-            "bulk_transfer_upload_records": bulk_transfers,
+            "bulk_transfer_upload_records": page.records,
         }
     )

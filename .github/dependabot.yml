@@ -9,10 +9,18 @@ updates:
     allow:
       - dependency-name: "*"
         dependency-type: "direct"
+    ignore:
+      # Keep the pin in pyproject.toml until the pytest collection issue is resolved.
+      - dependency-name: "pytest"
+    cooldown:
+      default-days: 14
     groups:
       all-dependencies:
         patterns:
           - "*"
+        # Let uv dependencies with extras update individually.
+        exclude-patterns:
+          - "*[*]"
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -21,10 +29,29 @@ updates:
     allow:
       - dependency-name: "*"
         dependency-type: "direct"
+    cooldown:
+      default-days: 14
     groups:
       all-dependencies:
         patterns:
           - "*"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/tests"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      all-dependencies:
+        patterns:
+          - "*"
+        group-by: dependency-name
 
   - package-ecosystem: docker-compose
     directory: "/"
@@ -33,6 +60,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+    cooldown:
+      default-days: 14
     groups:
       all-dependencies:
         patterns:

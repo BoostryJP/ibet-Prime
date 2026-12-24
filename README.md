@@ -5,7 +5,7 @@
 # ibet-Prime
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-26.6-blue.svg?cacheSeconds=2592000" />
+  <img alt="Version" src="https://img.shields.io/badge/version-26.12-blue.svg?cacheSeconds=2592000" />
   <img alt="License: Apache--2.0" src="https://img.shields.io/badge/License-Apache--2.0-yellow.svg" />
 </p>
 
@@ -23,7 +23,7 @@ English | [日本語](./README_JA.md)
 ## Dependencies
 
 - [Python3](https://www.python.org/downloads/release/python-3146/) - version 3.14
-- [PostgreSQL](https://www.postgresql.org/) - version 17
+- [PostgreSQL](https://www.postgresql.org/) - version 18
 - [GoQuorum](https://github.com/ConsenSys/quorum)
   - We support the official GoQuorum node of [ibet-Network](https://github.com/BoostryJP/ibet-Network).
   - We use [Anvil](https://www.getfoundry.sh/anvil) for local development and unit testing.
@@ -84,6 +84,17 @@ You can create a `.env` file to define local environment variables.
 For test container startup, see [docker-compose.yml](docker-compose.yml).
 When running individual test cases, set up a local Python runtime environment and configure the required environment variables first.
 
+#### Measuring WST gas usage
+
+Install the development dependencies and add an Amsterdam-compatible `anvil` to PATH, then run:
+
+```bash
+make measure_wst_gas
+# Change the port and select specific tests
+make measure_wst_gas ARG='--port 18547 -- -k TestAddAccountWhiteListWithAuthorization'
+```
+
+Measurements reflect local test conditions and do not guarantee gas usage in a deployed environment.
 
 ## Starting the Server
 

@@ -17,11 +17,10 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
-from typing import List
-
 from pydantic import BaseModel
 
 from app.model.schema.base import ResultSet
+from app.model.schema.personal_info import PersonalInfo
 
 ############################
 # REQUEST
@@ -42,10 +41,11 @@ class IssueRedeemEvent(BaseModel):
     target_address: str
     amount: int
     block_timestamp: str
+    target_address_personal_information: PersonalInfo | None
 
 
 class IssueRedeemHistoryResponse(BaseModel):
-    """Issue/Redeem history"""
+    """Issue/Redeem history with target personal information."""
 
     result_set: ResultSet
-    history: List[IssueRedeemEvent]
+    history: list[IssueRedeemEvent]

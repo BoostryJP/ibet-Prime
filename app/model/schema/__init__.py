@@ -1,4 +1,3 @@
-# pyright: reportUnusedImport=false
 """
 Copyright BOOSTRY Co., Ltd.
 
@@ -37,6 +36,7 @@ from .account import (
 )
 from .batch_issue_redeem import (
     BatchIssueRedeemUploadIdResponse,
+    GetBatchIssueRedeemQuery,
     GetBatchIssueRedeemResponse,
     GetBatchIssueRedeemResult,
     ListBatchIssueRedeemUploadResponse,
@@ -217,7 +217,6 @@ from .token import (
     IbetStraightBondUpdate,
     IssueRedeemSortItem,
     IssueTokenResponse,
-    ListAdditionalIssuanceHistoryQuery,
     ListAllAdditionalIssueUploadQuery,
     ListAllHoldersQuery,
     ListAllHoldersSortItem,
@@ -227,7 +226,7 @@ from .token import (
     ListAllTokenLockEventsQuery,
     ListAllTokenLockEventsResponse,
     ListAllTokenLockEventsSortItem,
-    ListRedeemHistoryQuery,
+    ListIssueRedeemHistoryQuery,
     ListTokenHistorySortItem,
     ListTokenOperationLogHistoryQuery,
     ListTokenOperationLogHistoryResponse,

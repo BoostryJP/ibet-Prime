@@ -5,7 +5,7 @@
 # ibet-Prime
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-26.6-blue.svg?cacheSeconds=2592000" />
+  <img alt="Version" src="https://img.shields.io/badge/version-26.12-blue.svg?cacheSeconds=2592000" />
   <img alt="License: Apache--2.0" src="https://img.shields.io/badge/License-Apache--2.0-yellow.svg" />
 </p>
 
@@ -24,7 +24,7 @@
 ## 依存
 
 - [Python3](https://www.python.org/downloads/release/python-3146/) - バージョン 3.14
-- [PostgreSQL](https://www.postgresql.org/) - バージョン 17
+- [PostgreSQL](https://www.postgresql.org/) - バージョン 18
 - [GoQuorum](https://github.com/ConsenSys/quorum)
   - [ibet-Network](https://github.com/BoostryJP/ibet-Network) の公式の GoQuorum をサポートしています。
   - ローカル開発およびユニットテストでは [Anvil](https://www.getfoundry.sh/anvil) を利用しています。
@@ -104,6 +104,18 @@ Swagger UI 形式のドキュメントを参照することができるはずで
 
 テスト用コンテナの起動に関しては、`docker-compose.yml` を参照してください。
 個別にテストケースを実行する場合は、ローカルに Python 実行環境を構築し、環境変数を設定した上で、テストケースを実行してください。
+
+#### WST のガス使用量の実測
+
+開発用依存関係をインストールし、Amsterdam 対応の `anvil` を PATH に追加した上で、次を実行します。
+
+```bash
+make measure_wst_gas
+# ポート変更、特定のテストのみ実行
+make measure_wst_gas ARG='--port 18547 -- -k TestAddAccountWhiteListWithAuthorization'
+```
+
+外部の RPC や DB は不要です。値はローカルのテスト条件での実測であり、稼働環境の値を保証するものではありません。
 
 ## ブランチ作成方針
 

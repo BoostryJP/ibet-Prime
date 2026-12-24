@@ -441,15 +441,7 @@ class IssueRedeemSortItem(StrEnum):
     LOCKED_ADDRESS = "locked_address"
     TARGET_ADDRESS = "target_address"
     AMOUNT = "amount"
-
-
-class ListAdditionalIssuanceHistoryQuery(BasePaginationQuery):
-    sort_item: Optional[IssueRedeemSortItem] = Field(
-        IssueRedeemSortItem.BLOCK_TIMESTAMP
-    )
-    sort_order: Optional[SortOrder] = Field(
-        SortOrder.DESC, description=SortOrder.__doc__
-    )
+    TARGET_ADDRESS_NAME = "target_address_name"
 
 
 class ListAllAdditionalIssueUploadQuery(BasePaginationQuery):
@@ -459,9 +451,27 @@ class ListAllAdditionalIssueUploadQuery(BasePaginationQuery):
     )
 
 
-class ListRedeemHistoryQuery(BasePaginationQuery):
+class ListIssueRedeemHistoryQuery(BasePaginationQuery):
+    block_timestamp_from: datetime | None = Field(
+        None,
+        description="Inclusive block timestamp lower bound. Uses the configured timezone if no offset is supplied.",
+    )
+    block_timestamp_to: datetime | None = Field(
+        None,
+        description="Inclusive block timestamp upper bound. Uses the configured timezone if no offset is supplied.",
+    )
+    target_address_name: str | None = Field(
+        None, description="Partial match on the target name in the response"
+    )
+    target_address: str | None = Field(None, description="Target address")
+    amount: int | None = Field(None, ge=0, le=2**63 - 1, description="Amount")
+    amount_operator: ValueOperator = Field(
+        ValueOperator.EQUAL,
+        description="Amount comparison (0: equal, 1: greater than or equal, 2: less than or equal). Requires amount to apply.",
+    )
     sort_item: Optional[IssueRedeemSortItem] = Field(
-        IssueRedeemSortItem.BLOCK_TIMESTAMP
+        IssueRedeemSortItem.BLOCK_TIMESTAMP,
+        description="Sort item. Records without a name appear last when sorting by name.",
     )
     sort_order: Optional[SortOrder] = Field(
         SortOrder.DESC, description=SortOrder.__doc__
@@ -482,6 +492,7 @@ class ListAllHoldersSortItem(StrEnum):
     pending_transfer = "pending_transfer"
     locked = "locked"
     balance_and_pending_transfer = "balance_and_pending_transfer"
+    total_balance = "total_balance"
     key_manager = "key_manager"
     holder_name = "holder_name"
 
@@ -514,6 +525,14 @@ class ListAllHoldersQuery(BasePaginationQuery):
     balance_and_pending_transfer_operator: Optional[ValueOperator] = Field(
         ValueOperator.EQUAL,
         description="search condition of balance plus pending transfer(0:equal, 1:greater than or equal, 2:less than or equal）",
+    )
+    total_balance: Optional[int] = Field(
+        None,
+        description="Sum of balance, pending_transfer, locked, exchange_balance, and exchange_commitment",
+    )
+    total_balance_operator: Optional[ValueOperator] = Field(
+        ValueOperator.EQUAL,
+        description="Search condition of total balance(0:equal, 1:greater than or equal, 2:less than or equal)",
     )
     account_address: Optional[str] = Field(
         None, description="account address(partial match)"
@@ -695,7 +714,7 @@ class TokenOperationLogResponse(BaseModel):
 class ListTokenOperationLogHistoryResponse(BaseModel):
     result_set: ResultSet
     history: list[TokenOperationLogResponse] = Field(
-        default=[], description="token update histories"
+        default=list[TokenOperationLogResponse](), description="token update histories"
     )
 
 

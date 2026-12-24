@@ -17,10 +17,13 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+from datetime import UTC, datetime
 from typing import TypedDict
 
 import pytest
+import pytz
 from httpx import AsyncClient
+from sqlalchemy import null
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.model.db import (
@@ -36,6 +39,7 @@ from app.model.db import (
     TokenVersion,
 )
 from app.utils.e2ee_utils import E2EEUtils
+from config import TZ
 from tests.account_config import default_eth_account
 
 
@@ -57,6 +61,8 @@ class TestRetrieveBatchBondRedemptionStatus:
         {"address": default_eth_account("user1")["address"], "amount": 1},
         {"address": default_eth_account("user2")["address"], "amount": 2},
     ]
+    created_utc = datetime(2026, 12, 16, 3, 4, 5, 123456, tzinfo=UTC)
+    created_local = created_utc.astimezone(pytz.timezone(TZ)).isoformat()
 
     ###########################################################################
     # Normal Case
@@ -97,6 +103,7 @@ class TestRetrieveBatchBondRedemptionStatus:
         batch_upload.token_address = test_token_address
         batch_upload.category = BatchIssueRedeemProcessingCategory.REDEEM
         batch_upload.processed = True
+        batch_upload.created = self.created_utc.replace(tzinfo=None)
         async_db.add(batch_upload)
 
         batch_record = BatchIssueRedeem()
@@ -134,6 +141,8 @@ class TestRetrieveBatchBondRedemptionStatus:
         assert resp.status_code == 200
         assert resp.json() == {
             "processed": True,
+            "created": self.created_local,
+            "result_set": {"count": 1, "offset": None, "limit": None, "total": 1},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -153,8 +162,15 @@ class TestRetrieveBatchBondRedemptionStatus:
             ],
         }
 
+        list_resp = await async_client.get(
+            self.base_url.rsplit("/", 1)[0].format(test_token_address),
+            headers={"issuer-address": issuer_address},
+        )
+        assert list_resp.status_code == 200
+        assert list_resp.json()["uploads"][0]["created"] == resp.json()["created"]
+
     # Normal_1_2
-    # Single Record(With personal information)
+    # Single Record(With personal information and no creation time)
     @pytest.mark.asyncio
     async def test_normal_1_2(self, async_client: AsyncClient, async_db: AsyncSession):
         issuer_account = default_eth_account("user1")
@@ -181,7 +197,7 @@ class TestRetrieveBatchBondRedemptionStatus:
         token.version = TokenVersion.V_25_09
         async_db.add(token)
 
-        batch_upload = BatchIssueRedeemUpload()
+        batch_upload = BatchIssueRedeemUpload(created=null())
         batch_upload.upload_id = self.upload_id_list[0]
         batch_upload.issuer_address = issuer_address
         batch_upload.token_type = TokenType.IBET_STRAIGHT_BOND
@@ -225,6 +241,8 @@ class TestRetrieveBatchBondRedemptionStatus:
         assert resp.status_code == 200
         assert resp.json() == {
             "processed": True,
+            "created": None,
+            "result_set": {"count": 1, "offset": None, "limit": None, "total": 1},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -279,6 +297,7 @@ class TestRetrieveBatchBondRedemptionStatus:
         batch_upload.token_address = test_token_address
         batch_upload.category = BatchIssueRedeemProcessingCategory.REDEEM
         batch_upload.processed = True
+        batch_upload.created = self.created_utc.replace(tzinfo=None)
         async_db.add(batch_upload)
 
         batch_record = BatchIssueRedeem()
@@ -323,6 +342,8 @@ class TestRetrieveBatchBondRedemptionStatus:
         assert resp.status_code == 200
         assert resp.json() == {
             "processed": True,
+            "created": self.created_local,
+            "result_set": {"count": 2, "offset": None, "limit": None, "total": 2},
             "results": [
                 {
                     "account_address": self.account_list[0]["address"],
@@ -412,3 +433,31 @@ class TestRetrieveBatchBondRedemptionStatus:
             "meta": {"code": 1, "title": "NotFound"},
             "detail": "batch not found",
         }
+
+    # <Error_2>
+    # RequestValidationError
+    # Invalid pagination, filter, or sort parameters
+    @pytest.mark.asyncio
+    async def test_error_2(self, async_client: AsyncClient):
+        for query_item, value in (
+            ("offset", -1),
+            ("limit", -1),
+            ("amount", -1),
+            ("amount_operator", 3),
+            ("status", 3),
+            ("sort_item", "unknown"),
+            ("sort_order", 2),
+        ):
+            # request target API
+            resp = await async_client.get(
+                self.base_url.format("token_address_test", self.upload_id_list[0]),
+                headers={"issuer-address": self.account_list[0]["address"]},
+                params={query_item: value},
+            )
+
+            # assertion
+            assert resp.status_code == 422
+            body = resp.json()
+            assert body["meta"] == {"code": 1, "title": "RequestValidationError"}
+            [detail] = body["detail"]
+            assert detail["loc"] == ["query", query_item]
